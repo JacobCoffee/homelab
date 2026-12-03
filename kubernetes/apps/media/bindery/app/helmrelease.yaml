@@ -22,7 +22,7 @@ spec:
           app:
             image:
               repository: ghcr.io/vavallee/bindery
-              tag: "v1.48.0"
+              tag: "v1.53.3"
             env:
               TZ: America/Chicago
               # Envoy pods sit in the pod CIDR: trust their X-Forwarded-For/-Proto, so the
