@@ -16,6 +16,8 @@ Prowlarr  Sonarr/Radarr/Lidarr as full-sync applications for indexers tagged "ar
 *arrs     SABnzbd and qBittorrent as download clients (their category per app), the
           /media/library/<kind> root folder, and a Jellyfin connection that refreshes the library
           on every import, upgrade, rename or delete (Jellyfin can't watch the NFS tree itself).
+          Files deleted outside the *arr (in Jellyfin, say) get unmonitored instead of grabbed
+          again; upgrades still replace files as usual.
           Downloads and library are one NFS filesystem, so usenet imports are moves and torrent
           imports hardlinks: a seeding torrent and its library copy share the same blocks. Sonarr
           and Radarr also get a second, anime-only root folder (/media/library/anime,
@@ -452,6 +454,20 @@ def configure_lidarr_naming(api: str, key: str) -> None:
         print("Lidarr: track renaming enabled (Artist/Album (Year)/Track, Jellyfin-friendly)")
 
 
+def configure_unmonitor_deleted(name: str, api: str, key: str) -> None:
+    """Unmonitor whatever goes missing from disk (watched, then deleted in Jellyfin), so the *arr
+    doesn't grab it again on the next scan. Upgrades aren't affected: an upgrade deletes the old
+    file with reason Upgrade, which this setting ignores."""
+    field = {"Sonarr": "autoUnmonitorPreviouslyDownloadedEpisodes",
+             "Radarr": "autoUnmonitorPreviouslyDownloadedMovies",
+             "Lidarr": "autoUnmonitorPreviouslyDownloadedTracks"}[name]
+    cfg = call("GET", f"{api}/config/mediamanagement", key)
+    if not cfg[field]:
+        cfg[field] = True
+        call("PUT", f"{api}/config/mediamanagement/{cfg['id']}", key, cfg)
+        print(f"{name}: deleted files are unmonitored, not re-downloaded")
+
+
 def configure_arr(name: str, url: str, version: str, key: str, cat_field: str, category: str, root: str) -> None:
     api = f"{url}/api/{version}"
     schema = call("GET", f"{api}/downloadclient/schema", key)
@@ -464,6 +480,8 @@ def configure_arr(name: str, url: str, version: str, key: str, cat_field: str, c
     upsert(f"{name} download client", f"{api}/downloadclient", key, clients,
            next(s for s in schema if s["implementation"] == "QBittorrent"), "qBittorrent", removes,
            {"host": f"gluetun-qbittorrent.{SVC}", "port": 8080, "useSsl": False, cat_field: category})
+
+    configure_unmonitor_deleted(name, api, key)
 
     extra = {}
     if name == "Lidarr":
