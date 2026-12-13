@@ -1,4 +1,4 @@
-"""Codify Audiobookshelf: admin account, libraries, backups, Pocket ID sign-in, and the Bindery link.
+"""Codify Audiobookshelf: admin, libraries, backups, Pocket ID sign-in, Bindery link and email.
 
 Everything goes through Audiobookshelf's HTTP API (server/routers/ApiRouter.js, v2.37):
 
@@ -21,6 +21,10 @@ Everything goes through Audiobookshelf's HTTP API (server/routers/ApiRouter.js, 
    scripts/pocket-id.py --add-user makes Pocket ID accounts and nobody can rename their own.
    Audiobookshelf caches its OIDC client, so when these settings change while OIDC is on, it's
    switched off and on again.
+6. Email (Settings > Email) through Resend's SMTP relay, for Send to Kindle: from
+   books@mail.z7x.org (mail.z7x.org verified in Resend, its DNS records in
+   roles/cloudflare_cache_rules), signed in with Resend's "audiobookshelf" key (sending only,
+   that domain only). Kindle addresses (E-Reader Devices) stay hand-managed in the UI.
 
 Idempotent: re-running changes nothing that already matches.
 """
@@ -61,6 +65,12 @@ OIDC_CLIENT_SECRET = os.environ["OIDC_CLIENT_SECRET"]
 # Audiobookshelf serves under its default ROUTER_BASE_PATH; the callbacks registered in Pocket ID
 # are https://books.z7x.org/audiobookshelf/auth/openid/{callback,mobile-redirect}.
 BASE_PATH = "/audiobookshelf"
+
+SMTP = {
+    "host": "smtp.resend.com", "port": 465, "secure": True, "rejectUnauthorized": True,
+    "user": "resend", "pass": os.environ["RESEND_SMTP_KEY"],
+    "fromAddress": "HomeNet Books <books@mail.z7x.org>",
+}
 
 TIMEOUT = 30
 
@@ -216,6 +226,14 @@ def ensure_openid(abs_: Abs) -> None:
     print(f"Audiobookshelf: Pocket ID sign-in {', '.join(drift) or 'enabled'}")
 
 
+def ensure_email(abs_: Abs) -> None:
+    current = abs_.api("GET", "/api/emails/settings")["settings"]
+    drift = {k: v for k, v in SMTP.items() if current.get(k) != v}
+    if drift:
+        abs_.api("PATCH", "/api/emails/settings", drift)
+        print(f"Audiobookshelf: email settings {', '.join(drift)}")
+
+
 def main() -> int:
     wait_for(f"{ABS}/healthcheck", "Audiobookshelf")
     wait_for(f"{BINDERY}/api/v1/health", "Bindery")
@@ -225,6 +243,7 @@ def main() -> int:
     ids = ensure_libraries(abs_)
     ensure_bindery_link(abs_, root["id"], ids["Audiobooks"])
     ensure_openid(abs_)
+    ensure_email(abs_)
     print("done")
     return 0
 

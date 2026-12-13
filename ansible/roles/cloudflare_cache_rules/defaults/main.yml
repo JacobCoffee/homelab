@@ -24,3 +24,19 @@ cloudflare_cache_rules:
 cloudflare_dns_records:
   - { name: "dns.z7x.org", type: A, content: "{{ firewall_wan_vip }}", proxied: false }
   - { name: "*.dns.z7x.org", type: A, content: "{{ firewall_wan_vip }}", proxied: false }
+# CAA: only Let's Encrypt may issue for the zone (cert-manager's ClusterIssuers, pve_acme).
+# Cloudflare adds its own Universal SSL CAs to the answer on its own once any CAA record exists.
+  - { name: "z7x.org", type: CAA, data: { flags: 0, tag: issue, value: "letsencrypt.org" } }
+  - { name: "z7x.org", type: CAA, data: { flags: 0, tag: issuewild, value: "letsencrypt.org" } }
+# Resend (Audiobookshelf's Send to Kindle mail, books@mail.z7x.org): the records Resend lists for
+# the mail.z7x.org domain (DKIM, bounce MX + SPF on send.mail, rsend.mail CNAME). TXT content keeps
+# its quotes because that's how Cloudflare stores it, so a re-run compares equal.
+  - { name: "resend._domainkey.mail.z7x.org", type: TXT, proxied: false,
+      content: '"p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCtlKr1w6Y6DEC0G1VfcSzUXHkjUHAnChx0oSQwRAxi+qn4mh9YlXPshs+wUZAn0wvx8UkXAlFBtBbd/mVf3mLJQYZ7DNF+VZRllj6hQWbHH+vLXKROAjiUWCyGJXCPLzbQnxrzsj7HGWpRq/hxMh9agZYGXMfS2/mTAcPitZ3eDwIDAQAB"' }
+  - { name: "send.mail.z7x.org", type: MX, content: "feedback-smtp.us-east-1.amazonses.com",
+      priority: 10, proxied: false }
+  - { name: "send.mail.z7x.org", type: TXT, content: '"v=spf1 include:amazonses.com ~all"',
+      proxied: false }
+  - { name: "rsend.mail.z7x.org", type: CNAME, content: "send.forge.rmta.net", proxied: false }
+# DMARC, monitor-only (p=none): the zone had none, and it covers mail.z7x.org.
+  - { name: "_dmarc.z7x.org", type: TXT, content: '"v=DMARC1; p=none;"', proxied: false }

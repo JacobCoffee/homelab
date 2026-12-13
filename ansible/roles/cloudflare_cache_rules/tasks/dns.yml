@@ -1,9 +1,6 @@
-# Public DNS for Fire TV DNS-over-TLS (fire-tv/DECISIONS.md "DNS"): the stick's Android Private
-# DNS hostname (firetv.dns.z7x.org) and AdGuard's TLS server_name/cert (dns.z7x.org,
-# *.dns.z7x.org) need to resolve from the house LAN. Points at the WAN CARP address (follows
-# whichever OPNsense is master) and must stay DNS-only: proxying a bare A record through
-# Cloudflare would break the raw TCP DoT/HTTPS port forwards (853/8443, roles/opnsense
-# tasks/firetv_dot.yml) and the address is a private IP anyway.
+# Records listed in cloudflare_dns_records. Single-valued records (A, CNAME, ...) are matched by
+# name + type and updated in place; records given as `data` (CAA) can repeat under one name, so
+# they are matched by their full content and only ever added. Records not listed are left alone.
 - name: "Cloudflare DNS | existing records"
   ansible.builtin.uri:
     url: "https://api.cloudflare.com/client/v4/zones/{{ cloudflare_zone_id }}/dns_records?per_page=5000"
@@ -14,9 +11,15 @@
 
 - name: "Cloudflare DNS | create or update managed records"
   vars:
-    existing: >-
+    content: >-
+      {{ item.content if item.data is not defined
+         else '%s %s "%s"' | format(item.data.flags, item.data.tag, item.data.value) }}
+    same_name: >-
       {{ cloudflare_dns_existing.json.result
          | selectattr('name', 'equalto', item.name) | selectattr('type', 'equalto', item.type) | list }}
+    existing: >-
+      {{ same_name if item.data is not defined
+         else same_name | selectattr('content', 'equalto', content) | list }}
   ansible.builtin.uri:
     url: >-
       https://api.cloudflare.com/client/v4/zones/{{ cloudflare_zone_id }}/dns_records{{
@@ -25,17 +28,18 @@
     headers:
       Authorization: "Bearer {{ cloudflare_api_token }}"
     body_format: json
-    body:
-      type: "{{ item.type }}"
-      name: "{{ item.name }}"
-      content: "{{ item.content }}"
-      proxied: "{{ item.proxied }}"
-      ttl: "{{ item.ttl | default(1) }}"
+    body: >-
+      {{ {'type': item.type, 'name': item.name, 'ttl': item.ttl | default(1)}
+         | combine({'data': item.data} if item.data is defined
+                   else {'content': item.content, 'proxied': item.proxied})
+         | combine({'priority': item.priority} if item.priority is defined else {}) }}
     status_code: [200]
   loop: "{{ cloudflare_dns_records }}"
   loop_control:
-    label: "{{ item.name }} {{ item.type }} -> {{ item.content }}"
+    label: "{{ item.name }} {{ item.type }} -> {{ content }}"
   when: >-
-    not existing or existing[0].content != item.content or existing[0].proxied != item.proxied
+    not existing or existing[0].content != content
+    or existing[0].proxied != (item.proxied | default(false))
+    or (item.priority is defined and existing[0].priority != item.priority)
   changed_when: true
   no_log: true

@@ -1,7 +1,8 @@
-# Sets up Audiobookshelf's admin account, Audiobooks/Ebooks libraries, backups and Pocket ID
-# sign-in, and links Bindery to it (setup.py). One run per change of the script (hashed ConfigMap
-# name) or of the password (media-config/credentials-rev, bumped by scripts/media-secrets.py; a
-# rotated OIDC client secret from scripts/pocket-id.py needs the manual re-run). Re-run by hand:
+# Sets up Audiobookshelf's admin account, Audiobooks/Ebooks libraries, backups, Pocket ID sign-in
+# and Resend email (Send to Kindle), and links Bindery to it (setup.py). One run per change of the
+# script (hashed ConfigMap name) or of the password/Resend key (media-config/credentials-rev,
+# bumped by scripts/media-secrets.py; a rotated OIDC client secret from scripts/pocket-id.py needs
+# the manual re-run). Re-run by hand:
 #   kubectl -n media delete job audiobookshelf-setup && flux reconcile ks audiobookshelf
 apiVersion: batch/v1
 kind: Job
@@ -13,7 +14,7 @@ spec:
   template:
     metadata:
       annotations:
-        media-config/credentials-rev: "2026-11-08T00:43:59Z"
+        media-config/credentials-rev: "2026-11-09T20:40:27Z"
     spec:
       restartPolicy: OnFailure
       securityContext:
@@ -38,6 +39,11 @@ spec:
                 secretKeyRef:
                   name: audiobookshelf
                   key: OIDC_CLIENT_SECRET
+            - name: RESEND_SMTP_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: audiobookshelf
+                  key: RESEND_SMTP_KEY
             - name: BINDERY_API_KEY
               valueFrom:
                 secretKeyRef:
