@@ -48,6 +48,11 @@
 
 # Unbound on OPNsense resolves (with DNSSEC) and knows the lab names, so it is the only
 # upstream; PTR lookups for lab addresses go there too, which names clients in the query log.
+# No rate limit: AdGuard's default 20 qps is counted per /24, so the whole cluster (every node's
+# host-DNS forwarder sits in 10.10.30.0/24) shared 20 qps and the excess was dropped silently;
+# Seerr's TMDB bursts then hit CoreDNS timeouts -> SERVFAIL -> musl EAI_AGAIN -> 500s.
+# ratelimit_whitelist with the node IPs did not stop the drops (v0.107.79, even after a restart),
+# and only LAN, lab and tailnet clients can reach these servers, so the limiter is just off.
 - name: Current DNS settings
   ansible.builtin.command:
     argv: [pct, exec, "{{ adguard_ctid }}", --, curl, -fsS, -H, "{{ adguard_auth }}", "http://127.0.0.1/control/dns_info"]
@@ -64,6 +69,8 @@
       use_private_ptr_resolvers: true
       local_ptr_upstreams: ["{{ adguard_upstream }}"]
       resolve_clients: true
+      ratelimit: 0
+      ratelimit_whitelist: []
   ansible.builtin.command:
     argv: [pct, exec, "{{ adguard_ctid }}", --, curl, -fsS, -X, POST, -H, "{{ adguard_auth }}",
            -H, "Content-Type: application/json", --data-binary, "@-", "http://127.0.0.1/control/dns_config"]
