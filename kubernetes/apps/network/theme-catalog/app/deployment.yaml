@@ -42,8 +42,10 @@ spec:
               set -eu
               git config --global --add safe.directory /repo
               git init -q
-              git remote add origin https://github.com/JacobCoffee/hearth.git
-              git fetch --depth 1 origin b2d83fa8a1ccf17d8821e4ae8d1da753311e062a
+              # Fetch by URL, no named remote: an init container rerun in the same pod (the node
+              # was paused on 2026-12-02) finds /repo already initialized, and `git remote add`
+              # then failed with "remote origin already exists" on every retry.
+              git fetch --depth 1 https://github.com/JacobCoffee/hearth.git b2d83fa8a1ccf17d8821e4ae8d1da753311e062a
               git checkout -q FETCH_HEAD
           securityContext:
             allowPrivilegeEscalation: false
