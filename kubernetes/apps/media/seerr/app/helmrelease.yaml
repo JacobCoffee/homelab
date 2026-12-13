@@ -64,6 +64,15 @@ spec:
         runAsGroup: 1000
         fsGroup: 1000
         fsGroupChangePolicy: OnRootMismatch
+      # Under concurrent lookups AdGuard answers some <name>.int.z7x.org search expansions NOERROR
+      # with no records instead of NXDOMAIN, and musl (Seerr's Alpine image) stops searching at the
+      # first NOERROR. With the default ndots:5, the ~35 parallel TMDB calls behind Discover's genre
+      # sliders (Wholphin's Discover tab) walked into that and failed ENOTFOUND -> HTTP 500, and so did
+      # jellyfin.media.svc.cluster.local. ndots:1 looks dotted names up as written first.
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
     service:
       app:
         controller: seerr
