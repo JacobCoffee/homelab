@@ -1,12 +1,20 @@
-# Local (no-restic, no extra daemons) Proxmox vzdump backups: a ZFS dataset on the
-# cluster-wide `vmdata` storage, registered as a `dir` storage, plus one cluster backup
-# job. Talos VMs (2xx) are excluded (rebuilt from git, see ../../../kubernetes).
-pve_backup_dataset: vmdata/backups
+# Local (no-restic, no extra daemons) Proxmox vzdump backups: a ZFS dataset on each node's
+# `fast` pool, registered as a `dir` storage, plus one cluster backup job. Talos VMs (2xx) are
+# excluded (rebuilt from git, see ../../../kubernetes).
+# fast (the NVMe pool), not vmdata: vmdata also holds the thin VM disks and Kubernetes
+# PVC zvols, and on 2026-12-02 hnnfs01's growing media disk filled hnhv01's vmdata even with the
+# quota below, pausing every guest there with io-error. Moving the ~20G of dumps to fast freed
+# vmdata. The nightly write (~4G at 02:30) is the only load they add to etcd's NVMe.
+pve_backup_dataset: fast/backups
 pve_backup_storage_id: backup
 pve_backup_job_id: nightly
 pve_backup_schedule: "02:30"          # systemd calendar shorthand: every day at 02:30
-pve_backup_keep_daily: 7
-pve_backup_keep_weekly: 4
+pve_backup_keep_daily: 3
+pve_backup_keep_weekly: 2
+# Cap on the backups dataset so a runaway set of dumps can't fill the pool it shares with VM
+# disks (on 2026-11-15 the uncapped backups filled vmdata and QEMU paused hnk8s01/hnk8s05 with
+# io-error). With the quota, a full backups dataset only fails vzdump. ~4G per nightly set.
+pve_backup_quota: 25G
 
 # name -> vmid, for the comment only; the job itself just takes the vmid list.
 pve_backup_guests:
@@ -16,5 +24,4 @@ pve_backup_guests:
   - { name: hndns02, vmid: 111 } # AdGuard (keepalived backup)
   - { name: hnpxe01, vmid: 102 } # netboot
   - { name: hnha01, vmid: 301 }  # Home Assistant
-  - { name: hnnfs01, vmid: 401 } # media NFS (root disk only; its data disk is backup=0)
 pve_backup_vmids: "{{ pve_backup_guests | map(attribute='vmid') | list }}"
