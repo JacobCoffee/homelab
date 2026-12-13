@@ -54,6 +54,8 @@ If Home goes back to Amazon's screen after an update, run `hearth/tools/install.
 
 Fire OS 8.1.8.5 (2026-11-02) re-enabled Amazon Music, Shopping, Kindle connect and the Alexa media player, and added a "FireTV Troubleshooting" TV app whose banner is a sizeless gradient `<shape>`. Hearth crashed rasterizing it on every start; the crash took the accessibility service down with it, so Fire OS switched accessibility off (`accessibility_enabled=0`) and Home, Guide and the remote's app buttons all stopped reaching Hearth. Hearth now drops sizeless banners and gives sizeless icons a fallback size. If Home and the app buttons die together again, check `adb logcat -b crash` for Hearth first.
 
+The Gradle 9 / AGP 9 upgrade (2026-11-02) registered the generated `assets/themes` directory itself as an asset root, so the APK carried `assets/<id>/` and Hearth found no bundled themes. Every start of the home activity then threw `themes/default is missing`. That covered HDMI turning off, Home and the remote's Guide button. The crash also took the accessibility service down again (`accessibility_enabled=0`). `copyHearthThemes` now registers the asset root and copies into `themes/`. After building, `unzip -l app/build/outputs/apk/release/*.apk | grep assets/themes/default` must list a file.
+
 ## Undo
 - `./firetv.sh revert` re-enables every package in `packages.txt`; `./firetv.sh untweak` restores the defaults.
 - `adb uninstall dev.jacobcoffee.hearth`, then `settings put secure enabled_accessibility_services null`, gives Home back to Amazon.
@@ -107,4 +109,8 @@ Fire OS 8.1.8.5 (2026-11-02) re-enabled Amazon Music, Shopping, Kindle connect a
   never exposed through the cluster Gateways.
 - `hearth/config/site.env` (gitignored) points `KUMA_URL`/`ADGUARD_URL`/`THEME_CATALOG_URL` at
   these; `tools/make-config.py` + `tools/push-config.sh` render and push `hearth.local.json`.
+  `KUMA_URL` is `https://status.z7x.org:8920`: like Wholphin's names, `status.z7x.org` gets the
+  firetv-only WAN CARP answer (the stick can't reach the internal gateway's 10.10.30.200).
+  The config holds the AdGuard password, so re-render and push it after every rotation;
+  a stale one shows the AdGuard widget as unavailable (AdGuard logs `invalid username or password`).
   `hearth/teststack/` still exists for local iteration without touching the stick.

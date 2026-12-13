@@ -136,10 +136,13 @@ val copyHearthThemes = tasks.register<CopyHearthThemesTask>("copyHearthThemes") 
             )
         }
     }
-    outputDirectory.set(hearthThemesAssetsDir.map { it.dir("themes") })
-    from(hearthThemesSrc)
+    // outputDirectory is the asset root AGP merges; themes go one level down, in themes/.
+    outputDirectory.set(hearthThemesAssetsDir)
     into(outputDirectory)
-    include("*/theme.json", "*/*.webp", "*/*.jpg", "*/*.jpeg", "*/*.png", "*/*.ttf", "*/*.otf")
+    from(hearthThemesSrc) {
+        include("*/theme.json", "*/*.webp", "*/*.jpg", "*/*.jpeg", "*/*.png", "*/*.ttf", "*/*.otf")
+        into("themes")
+    }
 }
 
 val androidComponents = extensions.getByType<ApplicationAndroidComponentsExtension>()
