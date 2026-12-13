@@ -15,6 +15,7 @@ spec:
   retryInterval: 1m
   timeout: 5m
   dependsOn:
+    - name: media-share
     - name: media-app-template
     - name: arr-api-keys
     - name: envoy-gateway-config

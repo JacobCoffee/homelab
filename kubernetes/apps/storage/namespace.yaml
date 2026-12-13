@@ -5,3 +5,11 @@ metadata:
   labels:
     # The CSI node plugin needs host mounts/devices to attach disks.
     pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: csi-smb
+  labels:
+    # The SMB CSI node plugin mounts CIFS shares on the host for pods.
+    pod-security.kubernetes.io/enforce: privileged

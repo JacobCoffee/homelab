@@ -98,9 +98,8 @@ spec:
         globalMounts:
           - path: /metadata/tmp
       media:
-        type: nfs
-        server: "${MEDIA_NFS_SERVER}"
-        path: "${MEDIA_NFS_PATH}"
+        type: persistentVolumeClaim
+        existingClaim: media
         globalMounts:
           - path: /media
             readOnly: true

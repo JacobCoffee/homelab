@@ -82,7 +82,7 @@ data:
                  dns_resolve_server="10.10.10.54", port=53),
             dict(type=MonitorType.DNS, name="AdGuard hndns02", hostname="cloudflare.com",
                  dns_resolve_server="10.10.10.55", port=53),
-            dict(type=MonitorType.PORT, name="Media NFS", hostname="10.10.30.20", port=2049),
+            dict(type=MonitorType.PORT, name="Media share", hostname="192.168.1.240", port=445),
             dict(type=MonitorType.HTTP, name="Internet", url="https://1.1.1.1"),
         ],
     }

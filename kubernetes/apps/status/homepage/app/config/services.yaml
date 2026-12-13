@@ -283,11 +283,6 @@
           url: https://10.10.30.3
           username: "{{HOMEPAGE_VAR_OPNSENSE_HNFW02_KEY}}"
           password: "{{HOMEPAGE_VAR_OPNSENSE_HNFW02_SECRET}}"
-    - Media NFS:
-        icon: mdi-nas
-        description: hnnfs01, /srv/media
-        proxmoxNode: hnhv01
-        proxmoxVMID: 401
 
 # RSS/Atom, fetched by the pod. Add one: a service with widget type feed.
 - News:

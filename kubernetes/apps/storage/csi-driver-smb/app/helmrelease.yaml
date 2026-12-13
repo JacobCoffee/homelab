@@ -1,0 +1,19 @@
+# csi-driver-smb v1.20.4, latest as of 2026-12-12. Static volumes only (media-share's PV); no
+# StorageClass, so nothing provisions subdirectories on the share by itself.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: csi-driver-smb
+  namespace: csi-smb
+spec:
+  interval: 1h
+  chart:
+    spec:
+      chart: csi-driver-smb
+      version: "1.20.4"
+      sourceRef:
+        kind: HelmRepository
+        name: csi-driver-smb
+  values:
+    controller:
+      replicas: 1

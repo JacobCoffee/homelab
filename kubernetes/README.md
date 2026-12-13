@@ -93,8 +93,9 @@ token in `cert-manager-issuers` and `external-dns-cloudflare` is the vault's
 
 You sign in with a passkey through Pocket ID (`https://id.z7x.org`, `apps/auth/pocket-id`):
 
-- Grafana, Proxmox (realm `pocket-id`, Ansible `pve_oidc`), Jellyfin in the browser, Bindery and
-  the Flux web UI have their own "Sign in with Pocket ID".
+- Grafana, Proxmox (realm `pocket-id`, Ansible `pve_oidc`), Jellyfin in the browser, Bindery,
+  the Flux web UI and Home Assistant (hass-oidc-auth, Ansible `homeassistant`) have their own
+  "Sign in with Pocket ID".
 - The rest of the internal apps have no SSO of their own, so Envoy's OIDC filter sits in front of
   them (`apps/network/lab-sso`) and their own logins are off: the *arrs, Bazarr, SABnzbd,
   Cleanuparr, qBittorrent, Unpackerr, Dispatcharr (the route asserts the user, see "Media stack"), Uptime Kuma's admin UI (`status.z7x.org`), Wizarr's admin UI (`invite.z7x.org`), Jellyball (the route sends its login, see "Media stack") and the start page. Their pods
@@ -261,7 +262,8 @@ sits on whichever Proxmox node the volume lands on.
   same Proxmox host. Moving a volume to another host means copying the data (as was done for
   Jellyfin's config).
 - **`fast` is etcd's.** The control-plane VMs' system disks (etcd's WAL) are the only heavy users
-  of the NVMe pools. Put app volumes on `proxmox-vmdata`, and Ansible puts worker VM disks
+  of the NVMe pools; the only other tenant is the nightly vzdump target (`fast/backups`, ~4G at
+  02:30, `ansible/roles/pve_backup`). Put app volumes on `proxmox-vmdata`, and Ansible puts worker VM disks
   there too (`talos_worker_storage`). On 2026-11-04, Prometheus/Mimir/Loki compactions and a new
   worker's image pulls on `fast` pushed etcd's fdatasync on hnk8s01 to 8s and forced leader
   elections, so those volumes were moved to `vmdata` with `zfs send | zfs recv` and rebound to
@@ -288,27 +290,28 @@ sits on whichever Proxmox node the volume lands on.
 - **VM requirements:** `VirtIO SCSI single` controller (already the Talos VM default) and disk
   hotplug, which Proxmox enables by default (`hotplug: network,disk,usb` unless overridden) --
   nothing extra to set.
-- **Media NFS is separate:** the temporary `/media` export below is a plain NFS volume on a VM,
-  not a Proxmox CSI StorageClass -- no provisioner, no PVC, just an NFS mount every media app
-  uses directly.
+- **Media is separate:** `/media` is one static SMB volume (`csi-driver-smb`, PVC `media`) on
+  the Windows desktop, not a Proxmox CSI StorageClass -- see below.
 
-### Media NFS (temporary)
+### Media share (desktop)
 
-`ansible/roles/media_nfs`: VM 401 `hnnfs01` (Debian 13 + cloud-init, 10.10.30.20 on the K8S
-zone), standing in for a NAS until one exports the same layout. `nfs-kernel-server` exports
-`/srv/media` to `10.10.30.0/24` (`rw,sync,no_subtree_check,no_root_squash`); apps mount it at
-`/media` via `MEDIA_NFS_SERVER`/`MEDIA_NFS_PATH` in `cluster-settings.yaml`.
+The media tree lives on `hnwjacob01`'s 8 TB HDD (`D:\media`, share `media`), mounted by every
+media app at `/media` through PVC `media` (`apps/media/media-share`: a static
+`smb.csi.k8s.io` PV with `MEDIA_SMB_SOURCE` from `cluster-settings.yaml`; driver in
+`apps/storage/csi-driver-smb`). The desktop is on the house LAN, so cluster traffic reaches it
+through OPNsense's WAN VIP: a Windows firewall rule (`HomelabMediaSMB`) admits TCP 445 from
+`192.168.1.189` only, on any profile (the Ethernet adapter stays Public). The share's only
+account is a local, SMB-only `media` user hidden from sign-in; its password is in
+`apps/media/media-share/app/secret.sops.yaml`.
 
-- **Layout:** TRaSH-style single tree so downloads and the library can be hardlinked instead of
-  copied: `/srv/media/{downloads/{torrents,usenet}/{movies,tv,music,books},library/{movies,tv,music,books}}`,
-  owned `1000:1000` mode `2775` (setgid, so new entries inherit the group).
-- **Backups:** the root disk is covered by the nightly Proxmox vzdump job
-  (`ansible/roles/pve_backup`); the 140 GB data disk is `backup=0` (media, not config -- nothing
-  worth restoring from a Proxmox snapshot).
-- **Growing it:** online, no downtime: `qm disk resize 401 scsi1 <N>G` on hnhv01, then
-  `resize2fs /dev/sdb` inside hnnfs01, and set `media_nfs_data_disk_gb` to match. It lives on
-  hnhv01's 238 GB `vmdata` mirror, which is also shared with the VM and app volumes, so 140 GB is
-  about the ceiling; a 4K library needs a NAS or a dedicated disk.
+- **Layout:** TRaSH-style single tree so downloads and the library hardlink instead of copy:
+  `/media/{downloads/{torrents,usenet}/{movies,tv,music,books},library/...}`. Hardlinks and
+  renames across `downloads` -> `library` work over SMB 3.1.1 (checked 2026-12-13); mounted
+  `uid=1000,gid=1000,noperm,noserverino,mfsymlinks`, `soft`.
+- **Throughput:** the desktop's 1 GbE link, ~104 MB/s writes.
+- **Availability:** when the desktop is off, rebooting or updating, every media app loses
+  `/media` (soft mount: I/O errors, not hangs) until it's back.
+- **Backups:** none -- media, single disk, same as before.
 
 ## Media stack
 
@@ -411,8 +414,12 @@ HelmRelease here.
   `audiobookshelf-setup` Job (`app/setup.py`) creates that admin on a fresh install and keeps the
   libraries, its own nightly backup (03:00, keep 3), the Pocket ID settings and Bindery's link
   (URL, Audiobooks library, an API key it mints when Bindery has none that works) in step through
-  Audiobookshelf's API. Send to Kindle needs an
-  SMTP account (Settings > Email), not set up yet.
+  Audiobookshelf's API. It also sets Settings > Email for Send to Kindle: Resend's SMTP relay,
+  from `books@mail.z7x.org` (domain verified in Resend, its DNS records in
+  `ansible/roles/cloudflare_cache_rules`), with Resend's `audiobookshelf` key (sending only, that
+  domain only; `vault_resend_smtp_key`). `vault_resend_api_key` (full access) stays on the
+  workstation. Kindle addresses go in by hand under E-Reader Devices, and each Kindle owner adds
+  `books@mail.z7x.org` to Amazon's Approved Personal Document E-mail List.
 - **Anime:** separate Jellyfin libraries (Anime, Anime Movies) on their own Sonarr/Radarr root
   folders. Recyclarr syncs TRaSH's `[Anime] Remux-1080p` profile to both apps (TRaSH has no
   2160p anime profile), and Sonarr's copy scores Anime Dual Audio +2000, more than the whole tier
@@ -518,9 +525,9 @@ HelmRelease here.
 - **Quality:** Recyclarr syncs 2160p-first profiles: Sonarr `WEB-2160p (Combined)`, Radarr `UHD
   Bluray + WEB` with Bluray/WEB 1080p added below the 2160p qualities as a fallback (upgraded to
   2160p when one appears), and TRaSH's Jellyfin naming for both.
-- **Shared media volume:** every app that touches files mounts the NFS export from
-  `MEDIA_NFS_SERVER`/`MEDIA_NFS_PATH` (`cluster-settings.yaml`, owned by Storage) at `/media`,
-  TRaSH-style (`/media/downloads/...`, `/media/library/...`) so imports hardlink instead of copy.
+- **Shared media volume:** every app that touches files mounts PVC `media` (the desktop's SMB
+  share, `apps/media/media-share`, owned by Storage) at `/media`, TRaSH-style
+  (`/media/downloads/...`, `/media/library/...`) so imports hardlink instead of copy.
 - **qBittorrent + gluetun:** one Pod (`apps/media/gluetun-qbittorrent`), so the two containers
   share a network namespace -- gluetun owns it, firewalls it (kill switch: only the WireGuard
   tunnel, DNS, and the cluster's pod/service subnets get through) and qBittorrent rides inside

@@ -16,6 +16,7 @@ spec:
   timeout: 10m
   force: true
   dependsOn:
+    - name: media-share
     - name: arr-api-keys
     - name: sabnzbd
     - name: prowlarr

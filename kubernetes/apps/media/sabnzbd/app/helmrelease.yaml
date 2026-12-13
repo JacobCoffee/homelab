@@ -52,8 +52,11 @@ spec:
               requests:
                 cpu: 100m
                 memory: 256Mi
+              # 2Gi, not 1Gi: unrar's output is page cache in this cgroup until the media share
+              # commits it, and a slow (then NFS) flush let ~470Mi of dirty pages OOMKill SAB
+              # mid-unpack on 2026-12-04.
               limits:
-                memory: 1Gi
+                memory: 2Gi
     defaultPodOptions:
       securityContext:
         runAsNonRoot: true
@@ -76,9 +79,8 @@ spec:
         globalMounts:
           - path: /config
       media:
-        type: nfs
-        server: "${MEDIA_NFS_SERVER}"
-        path: "${MEDIA_NFS_PATH}"
+        type: persistentVolumeClaim
+        existingClaim: media
         globalMounts:
           - path: /media
     route:

@@ -105,22 +105,13 @@
   roles:
     - pve_gpu
 
-- name: "Cloudflare cache rules (z7x.org): bypass cache for media.z7x.org video streaming"
+- name: "Cloudflare (z7x.org): media.z7x.org cache bypass, managed DNS records"
   hosts: localhost
   connection: local
   gather_facts: false
   tags: [cloudflare]
   roles:
     - cloudflare_cache_rules
-
-- name: "Media NFS VM (temporary, on the K8S zone; see kubernetes README)"
-  hosts: pve
-  tags: [media-nfs]
-  tasks:
-    - name: Media NFS VM
-      ansible.builtin.include_role:
-        name: media_nfs
-      when: inventory_hostname == media_nfs.host
 
 - name: Home Assistant OS (on the node with the radio stick)
   hosts: pve

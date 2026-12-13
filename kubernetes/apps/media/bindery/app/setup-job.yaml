@@ -69,6 +69,5 @@ spec:
           configMap:
             name: bindery-setup-script
         - name: media
-          nfs:
-            server: "${MEDIA_NFS_SERVER}"
-            path: "${MEDIA_NFS_PATH}"
+          persistentVolumeClaim:
+            claimName: media

@@ -339,9 +339,8 @@ spec:
               - path: /mam
                 readOnly: true
       media:
-        type: nfs
-        server: "${MEDIA_NFS_SERVER}"
-        path: "${MEDIA_NFS_PATH}"
+        type: persistentVolumeClaim
+        existingClaim: media
         advancedMounts:
           qbittorrent:
             app:

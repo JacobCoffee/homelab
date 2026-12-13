@@ -1,0 +1,47 @@
+# Static SMB volume for the TRaSH-style media tree (/media/{downloads,library}/...), one share so
+# imports stay on one filesystem. The desktop's local `media` account (SMB-only, hidden from
+# sign-in) owns D:\media; uid/gid 1000 here is what every app runs as. noserverino: Windows file
+# IDs aren't stable inode numbers over SMB. mfsymlinks: NTFS can't hold Unix symlinks over SMB,
+# so they're stored as Minshall-French files. Retain: deleting the PV never touches the share.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: media-smb
+  annotations:
+    pv.kubernetes.io/provisioned-by: smb.csi.k8s.io
+spec:
+  capacity:
+    storage: 7Ti
+  accessModes: ["ReadWriteMany"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  mountOptions:
+    - vers=3.1.1
+    - uid=1000
+    - gid=1000
+    - dir_mode=0775
+    - file_mode=0664
+    - noperm
+    - noserverino
+    - mfsymlinks
+  csi:
+    driver: smb.csi.k8s.io
+    volumeHandle: media-smb
+    volumeAttributes:
+      source: "${MEDIA_SMB_SOURCE}"
+    nodeStageSecretRef:
+      name: media-smb-creds
+      namespace: media
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: media
+  namespace: media
+spec:
+  accessModes: ["ReadWriteMany"]
+  storageClassName: ""
+  volumeName: media-smb
+  resources:
+    requests:
+      storage: 7Ti

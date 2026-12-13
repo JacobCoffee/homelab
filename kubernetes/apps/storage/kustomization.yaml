@@ -3,3 +3,4 @@ kind: Kustomization
 resources:
   - ./namespace.yaml
   - ./proxmox-csi-plugin/ks.yaml
+  - ./csi-driver-smb/ks.yaml

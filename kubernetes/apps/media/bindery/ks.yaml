@@ -20,6 +20,7 @@ spec:
     secretRef:
       name: sops-age
   dependsOn:
+    - name: media-share
     - name: media-app-template
     - name: envoy-gateway-config
     - name: arr-api-keys

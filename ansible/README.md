@@ -14,11 +14,10 @@ which every node trusts from install.
 | `tailscale` | all nodes | node joined to your tailnet as `tag:pve` (`--accept-dns=false`), reachable even when OPNsense is down |
 | `opnsense` | nodes in `firewalls` (`hnhv01`, `hnhv02`) | VMs 100 `hnfw01` / 110 `hnfw02`: OPNsense 26.7 nano CARP pair, bootstrapped unattended, kept patched, sharing the lab subnets on Tailscale (see below); also forwards WAN 853/8443 to AdGuard for Fire TV DNS-over-TLS (`tasks/firetv_dot.yml`, see `../fire-tv/DECISIONS.md` "DNS") |
 | `adguard` | nodes in `dns_servers` (`hnhv01`, `hnhv02`) | CTs 101 `hndns01` (10.10.10.54) / 111 `hndns02` (10.10.10.55): AdGuard Home, with keepalived floating the lab DNS address 10.10.10.53 between them; also registers the Fire TV's AdGuard client and telemetry blocklist (`tasks/firetv_dot.yml`) -- its DoT/HTTPS TLS cert is pushed separately by a k8s CronJob (`../kubernetes/apps/network/adguard-dot`) |
-| `homeassistant` | node in `home_assistant.host` (`hnhv02`) | VM 301 `hnha01` (10.10.10.20): Home Assistant OS on INT with the Aeotec Z-Wave/Zigbee stick passed through |
+| `homeassistant` | node in `home_assistant.host` (`hnhv02`) | VM 301 `hnha01` (10.10.10.20): Home Assistant OS on INT with the Aeotec Z-Wave/Zigbee stick passed through, and Pocket ID sign-in (hass-oidc-auth) |
 | `pve_csi` | all nodes | Proxmox user/role/token for the Proxmox CSI plugin, captured straight into `kubernetes/apps/storage/proxmox-csi-plugin/app/secret.sops.yaml`; skipped once that file exists, rotates the token if it's ever missing |
-| `media_nfs` | node in `media_nfs.host` (`hnhv01`) | VM 401 `hnnfs01` (10.10.30.20): Debian 13 + cloud-init, nfs-kernel-server exporting `/srv/media` to the K8S zone (temporary, until a NAS takes over) |
 | `talos` | nodes in `k8s_nodes`, then the Mac | VMs 201–205 `hnk8s01`–`05` (10.10.30.11–15, VIP .10; `hnk8s04` and `hnk8s05` workers): Talos Kubernetes, Cilium, then Flux takes over from [`../kubernetes`](../kubernetes) |
-| `pve_backup` | all nodes | ZFS dataset `vmdata/backups` registered as `dir` storage `backup`, plus one cluster-wide nightly vzdump job (snapshot mode, zstd, keep-daily 7/keep-weekly 4) for VMs/CTs 100/101/102/110/111/301/401 -- see "Backups" below |
+| `pve_backup` | all nodes | ZFS dataset `fast/backups` (25G quota) registered as `dir` storage `backup`, plus one cluster-wide nightly vzdump job (snapshot mode, zstd, keep-daily 3/keep-weekly 2) for VMs/CTs 100/101/102/110/111/301 -- see "Backups" below |
 | `pve_theme` | all nodes | [ProxMorph](https://github.com/IT-BAER/proxmorph) themes (pinned release, sha256-checked) in the Color Theme selector, with "UniFi (Auto)" (UniFi Light/UniFi following the browser's light/dark setting) as the default for browsers that haven't picked one; its APT hook re-patches after Proxmox updates. Revert with `bash /root/proxmorph-<ver>/install.sh uninstall` |
 | `pve_oidc` | all nodes (realm config applied once, `/etc/pve` is cluster-shared) | Proxmox login gets a `pocket-id` OpenID realm (issuer `https://id.z7x.org`, client `proxmox`, `scripts/pocket-id.py` manages the OIDC client + `vault_pocket_id_proxmox_secret`): `preferred_username` as the username claim, `groups` claim with autocreate, so Pocket ID's `lab-admins` group becomes PVE group `lab-admins-pocket-id`, pre-created here with `Administrator` on `/`. Login as `jacob@pocket-id` once a passkey is registered (My Account on id.z7x.org). `root@pam` is untouched as break-glass |
 | `homepage` | `hnhv01` (and the Mac) | credentials for the Homepage start page in one SOPS Secret, `../kubernetes/apps/status/homepage/app/secret.sops.yaml`: a read-only Proxmox token (`homepage@pve`, PVEAuditor), an OPNsense user `homepage` on each firewall limited to System Activity and Traffic with its own API key, and the app keys and logins (arr-api-keys, Bazarr's and Seerr's config, the vault). Re-runs only rewrite the file when a value changed; the token and keys are re-created only if they're missing from it |
@@ -128,6 +127,15 @@ installed from a remote session). After `shutdown /r` it lists the XV275K at 384
 NVENC H.264/HEVC (no AV1 on the 2070 SUPER), and `moonlight stream hnwjacob01 Desktop` streams.
 sshd is not set to start on boot: after a reboot only Apollo, RDP and Tailscale come back until
 `Set-Service sshd -StartupType Automatic` is run on the PC.
+
+**Media share.** `D:\media` (8 TB HDD) is shared as `media` for the cluster's `/media`
+(`kubernetes/apps/media/media-share`, see "Media share (desktop)" in `../kubernetes/README.md`).
+Set up by hand: a local `media` account (`New-LocalUser`, password never expires, hidden from
+sign-in via `Winlogon\SpecialAccounts\UserList`), `icacls D:\media /grant media:(OI)(CI)M`,
+`New-SmbShare -Name media -Path D:\media -FullAccess media`, and firewall rule `HomelabMediaSMB`
+(TCP 445 from `192.168.1.189`, the OPNsense WAN VIP every lab connection is NATed to, any
+profile -- the Ethernet adapter is Public, so the stock SMB-In rule doesn't apply). The password
+lives in `kubernetes/apps/media/media-share/app/secret.sops.yaml`.
 
 ## OPNsense
 
@@ -253,6 +261,10 @@ its API inside each container (`pct exec`), so the Mac needs no route into the l
 OPNsense's Unbound (DNSSEC, lab names, and client names in the query log); lists are AdGuard
 DNS filter plus AdAway (`adguard_filters`).
 
+Rate limiting is off: AdGuard counts its default 20 queries/s per /24, so all the Talos nodes
+(10.10.30.0/24) shared one budget and the overflow was dropped silently, which pods saw as
+`EAI_AGAIN`. Listing the nodes in `ratelimit_whitelist` didn't stop the drops.
+
 keepalived in each container (unicast VRRP, `roles/adguard/templates/keepalived.conf.j2`)
 holds the lab DNS address `10.10.10.53` on the healthy instance with the higher priority
 (`hndns01` while it answers on port 53), so every client keeps a single DNS server.
@@ -278,6 +290,38 @@ into.
 This HA release keeps its HTTP settings in `.storage/http`, not `configuration.yaml` (a YAML
 `http:` block is ignored after the first start). The role merges the reverse-proxy trust
 (`ha_trusted_proxies`, the K8S zone and pod ranges) into it with Core stopped.
+
+Other integrations are added in the UI and live in HA's storage, not the repo. ecobee uses the cloud
+**ecobee** integration (Settings → Devices & services → Add integration → ecobee, or
+`https://home.z7x.org/config/integrations/dashboard/add?domain=ecobee`): leave **API key** blank and
+sign in with the ecobee.com email and password, then the MFA code (authenticator app or SMS; push
+and email codes aren't supported). It needs HA 2026.3+ (ecobee stopped issuing developer keys) and
+only outbound HTTPS to `api.ecobee.com` / `auth.ecobee.com`. The local alternative, HomeKit Device,
+would need mDNS repeated from the house LAN across OPNsense to INT, and the thermostat can then have
+no other HomeKit controller.
+
+### Sign in with Pocket ID (hass-oidc-auth)
+
+HA has no OpenID Connect of its own, so the role installs the custom integration
+[hass-oidc-auth](https://github.com/christiaangoossens/hass-oidc-auth) (`tasks/oidc.yml`): the
+release zip is downloaded on the node, checked against `ha_oidc_sha256` (bump it with
+`ha_oidc_version`: Renovate bumps only the version, and the play fails until the hash matches) and
+unpacked into `custom_components/auth_oidc`. Its settings (`ha_oidc_config`: Pocket ID client
+`home-assistant`, secret `vault_pocket_id_home_assistant_secret`) go to `auth_oidc.yaml`, which
+`configuration.yaml` includes; a change restarts Core and fails the play unless the login page
+then offers Pocket ID.
+
+- The login page opens on a choice: **Login with Pocket ID** (only Pocket ID's `lab-admins` get
+  in) or **Default login (username & password)**, the break-glass if Pocket ID is down.
+- A Pocket ID account stays tied to one HA user by its subject. `jacob` (Pocket ID username
+  `Jacob`) is tied to the owner account: the integration links by username only case-sensitively
+  and HA lowercases its own, so that link was made once by hand (Core stopped, the
+  `auth_oidc` credential in `.storage/auth` moved to the owner and the duplicate user and person
+  it had created removed; `.storage/{auth,person}.bak-oidc` are the before copies). Anyone else
+  in `lab-admins` gets a new HA admin on first login. A Pocket ID login skips HA's own MFA.
+- Phone app: start Pocket ID in the app's login, or approve the 6-digit code the app shows on
+  the "Logged in!" page in a browser.
+- `http://10.10.10.20/` isn't a registered callback: use the default login there.
 
 ## Kubernetes (Talos)
 
@@ -320,14 +364,20 @@ on the cluster (same vault secret as everywhere else, `cloudflare_api_token`).
 
 ## Backups
 
-`pve_backup` creates `vmdata/backups` (a ZFS dataset on the cluster-wide mirror, local to each
-node) and registers it as `dir` storage `backup`, then creates one cluster-wide vzdump job
-(id `nightly`, 02:30 daily, snapshot mode, zstd, `keep-daily=7,keep-weekly=4`) covering OPNsense
-(100, 110), AdGuard (101, 111), netboot (102), Home Assistant (301) and the media NFS VM's root
-disk (401 -- its data disk is `backup=0`, set by the `media_nfs` role, so only the OS disk is
-backed up). Talos VMs (2xx) are excluded: they're rebuilt from git (`../kubernetes`), and etcd has its own
+`pve_backup` creates `fast/backups` (a ZFS dataset on each node's NVMe pool, local to that node,
+capped by `quota=25G`) and registers it as `dir` storage `backup`, then creates one cluster-wide vzdump job
+(id `nightly`, 02:30 daily, snapshot mode, zstd, `keep-daily=3,keep-weekly=2`) covering OPNsense
+(100, 110), AdGuard (101, 111), netboot (102) and Home Assistant (301). Talos VMs (2xx) are
+excluded: they're rebuilt from git (`../kubernetes`), and etcd has its own
 offsite backup (see below). The job runs locally only -- no restic/extra daemons on the Proxmox
-hosts themselves, keeping them minimal.
+hosts themselves, keeping them minimal. The quota keeps a runaway set of dumps from filling the pool
+it shares: on 2026-11-15, when the backups still lived on `vmdata` with the VM disks and the
+thin-provisioned Kubernetes PVC zvols, the uncapped backups filled that pool and QEMU paused
+hnk8s01 and hnk8s05 with `io-error`, which stopped everything on them for two days. On 2026-12-02,
+the media NFS VM (hnnfs01, retired 2026-12-13) filled hnhv01's `vmdata` anyway and paused every guest there, so the dumps
+moved to `fast`. Their nightly ~4G write is the only load they add to etcd's NVMe. Changing
+`pve_backup_dataset` re-registers the storage (`path` is fixed on dir storage), but it doesn't
+move existing dumps: copy them into the new dataset on every node first.
 
 Offsite (Cloudflare R2, bucket `homelab-backups`, kept lean for the 10 GB free tier) covers what
 local vzdump can't survive a lost node: etcd, the OPNsense config, and every app's config PVC
@@ -337,13 +387,13 @@ for all restore commands, R2 layout and retention.
 ```sh
 # List/inspect local vzdump backups
 ssh -i proxmox-pxe/secrets/automation_ed25519 root@<node> pvesh get /cluster/backup
-ssh -i proxmox-pxe/secrets/automation_ed25519 root@<node> ls -la /vmdata/backups/dump/
+ssh -i proxmox-pxe/secrets/automation_ed25519 root@<node> ls -la /fast/backups/dump/
 
 # Restore a VM/CT from the most recent local backup (run on the node that holds it)
 ssh -i proxmox-pxe/secrets/automation_ed25519 root@<node> \
-  qmrestore /vmdata/backups/dump/vzdump-qemu-<vmid>-<timestamp>.vma.zst <vmid> --storage vmdata
+  qmrestore /fast/backups/dump/vzdump-qemu-<vmid>-<timestamp>.vma.zst <vmid> --storage vmdata
 ssh -i proxmox-pxe/secrets/automation_ed25519 root@<node> \
-  pct restore <vmid> /vmdata/backups/dump/vzdump-lxc-<vmid>-<timestamp>.tar.zst --storage vmdata
+  pct restore <vmid> /fast/backups/dump/vzdump-lxc-<vmid>-<timestamp>.tar.zst --storage vmdata
 ```
 
 ## Secrets

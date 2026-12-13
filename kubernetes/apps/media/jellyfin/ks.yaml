@@ -13,6 +13,7 @@ spec:
   timeout: 5m
   force: true
   dependsOn:
+    - name: media-share
     - name: media-app-template
     - name: envoy-gateway-config
     # components/volsync: the ReplicationSource needs its CRD and controller first.
