@@ -218,7 +218,7 @@ spec:
             command: ["python3", "-u", "-c"]
             args:
               - |
-                import json, os, time, urllib.parse, urllib.request
+                import json, os, time, urllib.error, urllib.parse, urllib.request
 
                 QBT = "http://" + os.environ["POD_IP"] + ":8080/api/v2"
                 MAM = "https://t.myanonamouse.net/json/dynamicSeedbox.php"
@@ -281,7 +281,9 @@ spec:
                                 next_try = time.time() + 300
                     except Exception as e:
                         print("MAM:", e)
-                        next_try = time.time() + 300
+                        # 429: MAM allows one IP change an hour, so wait that out.
+                        rate_limited = isinstance(e, urllib.error.HTTPError) and e.code == 429
+                        next_try = time.time() + (3600 if rate_limited else 300)
                     time.sleep(60)
             securityContext:
               runAsNonRoot: true
