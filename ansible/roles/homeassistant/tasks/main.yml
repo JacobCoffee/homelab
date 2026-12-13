@@ -96,3 +96,6 @@
         - ha_http_current | length > 0
         - ha_http_current != ha_http_wanted
       changed_when: true
+
+- name: Pocket ID sign-in
+  ansible.builtin.include_tasks: oidc.yml

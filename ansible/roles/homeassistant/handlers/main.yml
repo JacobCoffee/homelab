@@ -1,0 +1,26 @@
+# Custom integrations and YAML settings load only at start. `ha core check` catches a broken
+# configuration.yaml before the restart (not a custom integration's own options); afterwards the
+# login page's provider list must offer Pocket ID, or the play fails.
+- name: Restart Home Assistant Core
+  ansible.builtin.shell: |
+    set -euo pipefail
+    guest() {
+      qm guest exec {{ home_assistant.vmid }} --timeout 300 -- "$@" |
+        python3 -c 'import json, sys; r = json.load(sys.stdin); print(r.get("out-data", ""), r.get("err-data", "")); sys.exit(r.get("exitcode", 1))'
+    }
+    guest docker exec hassio_cli ha core check
+    guest docker exec hassio_cli ha core restart
+    guest docker exec homeassistant python3 -c '
+    import json, time, urllib.request
+    for _ in range(60):
+        try:
+            providers = json.load(urllib.request.urlopen("http://127.0.0.1/auth/providers", timeout=5))
+        except Exception:
+            providers = {}
+        if any(p["type"] == "auth_oidc" for p in providers.get("providers", [])):
+            raise SystemExit(0)
+        time.sleep(5)
+    raise SystemExit("auth_oidc did not load; see Settings -> System -> Logs")'
+  args:
+    executable: /bin/bash
+  changed_when: true

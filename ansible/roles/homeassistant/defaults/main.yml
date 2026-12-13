@@ -8,11 +8,38 @@ ha_cores: 2
 ha_memory: 4096
 ha_disk_size: 64G
 ha_zone: "{{ lab_zones | selectattr('name', 'equalto', 'int') | first }}"
+# HA's config directory (/config inside the homeassistant container), on the HAOS host.
+ha_config_dir: /mnt/data/supervisor/homeassistant
 # HTTP settings live in HA's storage, not configuration.yaml (HA migrates a YAML http: block
-# once on first start and ignores it afterwards). On the HAOS host:
-ha_http_store: /mnt/data/supervisor/homeassistant/.storage/http
+# once on first start and ignores it afterwards).
+ha_http_store: "{{ ha_config_dir }}/.storage/http"
 # Envoy Gateway in Kubernetes proxies home.z7x.org; HA sees node IPs (Cilium masquerades pod
 # traffic leaving the cluster) and must trust them to read X-Forwarded-For.
 ha_trusted_proxies:
   - "{{ (lab_zones | selectattr('name', 'equalto', 'k8s') | first).cidr }}"
   - 10.244.0.0/16   # pod CIDR (kubernetes/apps/kube-system/cilium/app/helm-values.yaml)
+
+# Pocket ID sign-in (scripts/pocket-id.py client home-assistant) through hass-oidc-auth, a
+# custom integration: HA has no OpenID Connect of its own. The release zip is fetched on the
+# Proxmox node, checked against GitHub's per-asset sha256 digest
+# (`gh api repos/christiaangoossens/hass-oidc-auth/releases/latest`) -- bump the version and the
+# hash together -- and unpacked into the config dir's custom_components/auth_oidc.
+# renovate: datasource=github-releases depName=christiaangoossens/hass-oidc-auth extractVersion=^v(?<version>.+)$
+ha_oidc_version: "1.2.1"
+ha_oidc_sha256: e5badaaacaa63cfd6fe733924a05e76d75058836190398598fb24de57cd47ccd
+ha_oidc_url: https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v{{ ha_oidc_version }}/hass-oidc-auth.zip
+# Its settings, in a file of their own that configuration.yaml includes (the client secret is in
+# it, so it's not in secrets.yaml, which stays the UI's).
+ha_oidc_config:
+  client_id: home-assistant
+  client_secret: "{{ vault_pocket_id_home_assistant_secret }}"
+  discovery_url: https://id.z7x.org/.well-known/openid-configuration
+  display_name: Pocket ID
+  # Pocket ID's groups claim carries group names; only lab-admins may use the client anyway.
+  # A login's Pocket ID subject is tied to one HA user: the first login of someone new creates an
+  # HA admin for them. Linking by username (features.automatic_user_linking) stays off: it's
+  # case-sensitive and HA lowercases its usernames, so Pocket ID's "Jacob" never matched "jacob"
+  # anyway; the owner's link was made by hand (README, Home Assistant).
+  roles:
+    admin: lab-admins
+    user: lab-admins

@@ -1,0 +1,94 @@
+# hass-oidc-auth in custom_components/auth_oidc and its settings in auth_oidc.yaml (defaults:
+# ha_oidc_*). Everything goes through the guest agent; `qm guest exec` exits 0 whatever the guest
+# command did, so each task checks the exitcode it reports. A change restarts Core (handler).
+- name: Installed hass-oidc-auth version
+  ansible.builtin.command: >-
+    qm guest exec {{ home_assistant.vmid }} --timeout 20 --
+    cat {{ ha_config_dir }}/custom_components/auth_oidc/manifest.json
+  register: ha_oidc_manifest
+  changed_when: false
+
+- name: Install hass-oidc-auth {{ ha_oidc_version }}
+  vars:
+    ha_oidc_read: "{{ ha_oidc_manifest.stdout | from_json }}"
+    ha_oidc_installed: >-
+      {{ (ha_oidc_read['out-data'] | from_json).version if ha_oidc_read.exitcode | default(1) == 0 else '' }}
+  when: ha_oidc_installed != ha_oidc_version
+  block:
+    - name: Download the release
+      ansible.builtin.get_url:
+        url: "{{ ha_oidc_url }}"
+        dest: "{{ ha_scratch }}-oidc.zip"
+        checksum: "sha256:{{ ha_oidc_sha256 }}"
+        mode: "0600"
+
+    # HAOS has no unzip, but busybox tar reads gzip: repack on the node, swap the directory whole.
+    - name: Unpack into custom_components
+      ansible.builtin.shell: |
+        set -euo pipefail
+        python3 - "{{ ha_scratch }}-oidc.zip" <<'EOF' | base64 -w0 |
+        import io, sys, tarfile, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as z, tarfile.open(fileobj=sys.stdout.buffer, mode="w|gz") as t:
+            for info in z.infolist():
+                if info.is_dir():
+                    continue
+                data = z.read(info)
+                member = tarfile.TarInfo(info.filename)
+                member.size, member.mode = len(data), 0o644
+                t.addfile(member, io.BytesIO(data))
+        EOF
+        qm guest exec {{ home_assistant.vmid }} --timeout 60 --pass-stdin 1 -- sh -c '
+          set -e
+          cd {{ ha_config_dir }}
+          mkdir -p custom_components
+          rm -rf custom_components/auth_oidc.new
+          mkdir custom_components/auth_oidc.new
+          base64 -d | tar -xzf - -C custom_components/auth_oidc.new
+          test -f custom_components/auth_oidc.new/manifest.json
+          rm -rf custom_components/auth_oidc
+          mv custom_components/auth_oidc.new custom_components/auth_oidc'
+      args:
+        executable: /bin/bash
+      register: ha_oidc_unpack
+      failed_when: ha_oidc_unpack.rc != 0 or (ha_oidc_unpack.stdout | from_json).exitcode | default(1) != 0
+      changed_when: true
+      notify: Restart Home Assistant Core
+
+  always:
+    - name: Remove the download
+      ansible.builtin.file:
+        path: "{{ ha_scratch }}-oidc.zip"
+        state: absent
+
+- name: Read auth_oidc.yaml
+  ansible.builtin.command: qm guest exec {{ home_assistant.vmid }} --timeout 20 -- cat {{ ha_config_dir }}/auth_oidc.yaml
+  register: ha_oidc_file
+  changed_when: false
+
+- name: Write auth_oidc.yaml
+  vars:
+    ha_oidc_read: "{{ ha_oidc_file.stdout | from_json }}"
+    ha_oidc_wanted: "{{ ha_oidc_config | to_nice_yaml(indent=2, sort_keys=false) }}"
+  when: ha_oidc_read['out-data'] | default('') != ha_oidc_wanted
+  ansible.builtin.shell: |
+    set -euo pipefail
+    qm guest exec {{ home_assistant.vmid }} --timeout 20 --pass-stdin 1 -- \
+      sh -c 'umask 077 && cat > {{ ha_config_dir }}/auth_oidc.yaml' <<'EOF'
+    {{ ha_oidc_wanted }}EOF
+  args:
+    executable: /bin/bash
+  register: ha_oidc_write
+  failed_when: ha_oidc_write.rc != 0 or (ha_oidc_write.stdout | from_json).exitcode | default(1) != 0
+  changed_when: true
+  no_log: true
+  notify: Restart Home Assistant Core
+
+- name: Include it from configuration.yaml
+  ansible.builtin.command: >-
+    qm guest exec {{ home_assistant.vmid }} --timeout 20 -- sh -c
+    'grep -q "^auth_oidc:" {{ ha_config_dir }}/configuration.yaml && echo present ||
+     printf "\nauth_oidc: !include auth_oidc.yaml\n" >> {{ ha_config_dir }}/configuration.yaml'
+  register: ha_oidc_include
+  failed_when: (ha_oidc_include.stdout | from_json).exitcode | default(1) != 0
+  changed_when: "'present' not in (ha_oidc_include.stdout | from_json)['out-data'] | default('')"
+  notify: Restart Home Assistant Core

@@ -183,6 +183,14 @@ CLIENTS: dict[str, dict] = {
         "launchURL": "https://10.10.10.1",
         "pkceEnabled": True,
     },
+    # hass-oidc-auth (ansible/roles/homeassistant): the owner's login is linked to the HA owner
+    # account; anyone else in lab-admins gets a new HA admin account on their first login.
+    "home-assistant": {
+        "name": "Home Assistant",
+        "callbackURLs": ["https://home.z7x.org/auth/oidc/callback"],
+        "launchURL": "https://home.z7x.org",
+        "pkceEnabled": True,
+    },
 }
 COMPARED = ("name", "callbackURLs", "launchURL", "pkceEnabled", "isPublic", "isGroupRestricted")
 
