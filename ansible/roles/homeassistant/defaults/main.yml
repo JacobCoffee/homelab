@@ -25,7 +25,7 @@ ha_trusted_proxies:
 # (`gh api repos/christiaangoossens/hass-oidc-auth/releases/latest`) -- bump the version and the
 # hash together -- and unpacked into the config dir's custom_components/auth_oidc.
 # renovate: datasource=github-releases depName=christiaangoossens/hass-oidc-auth extractVersion=^v(?<version>.+)$
-ha_oidc_version: "1.2.1"
+ha_oidc_version: "1.4.0"
 ha_oidc_sha256: e5badaaacaa63cfd6fe733924a05e76d75058836190398598fb24de57cd47ccd
 ha_oidc_url: https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v{{ ha_oidc_version }}/hass-oidc-auth.zip
 # Its settings, in a file of their own that configuration.yaml includes (the client secret is in
