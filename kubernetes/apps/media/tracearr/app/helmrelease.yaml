@@ -216,6 +216,8 @@ spec:
             env:
               POSTGRES_USER: tracearr
               POSTGRES_DB: tracearr
+              # The existing cluster lives in this postgres-owned child, not the mount root.
+              PGDATA: /home/postgres/pgdata/data/tracearr
               POSTGRES_PASSWORD:
                 valueFrom:
                   secretKeyRef:
