@@ -41,6 +41,12 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: jellyball
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: tdarr
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: tracearr
   oidc:
     provider:
       issuer: https://id.z7x.org
