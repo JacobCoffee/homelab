@@ -8,8 +8,8 @@
    The Job's ServiceAccount may patch only that Deployment, the way `kubectl rollout restart` does.
 3. Wait for the plugin to report Active, then PUT its configuration: a "pocket-id" OpenID
    provider pointed at https://id.z7x.org, client id "jellyfin", RBAC on: groups "lab-admins"
-   (Jellyfin admin) and "media" may sign in, every library, and Live TV only for "lab-admins" and
-   "live-tv" (the plugin re-applies admin, libraries and Live TV on every login). A login lands in
+   (Jellyfin admin) and "media" get all libraries, "media-video" only the video libraries, and
+   Live TV requires "lab-admins" or "live-tv". The plugin re-applies this on every login. A login lands in
    the Jellyfin account with the same username, so friends' Pocket ID usernames match their
    Wizarr ones (scripts/pocket-id.py --add-user). The plugin's own CanonicalLinks (which login is
    which account) are kept as they are. NewPath=true locks the callback at
@@ -47,20 +47,19 @@ PROVIDER_CONFIG = {
     "OidSecret": OIDC_CLIENT_SECRET,
     "Enabled": True,
     "EnableAuthorization": True,
-    "EnableAllFolders": True,
+    "EnableAllFolders": False,
     "EnableContentDownloading": None,
     "ApplyContentDownloadPermissionOnEveryLogin": False,
     "EnabledFolders": [],
     "AdminRoles": ["lab-admins"],
     "PreserveAdminPermissions": True,
-    "Roles": ["lab-admins", "media"],
-    "EnableFolderRoles": False,
+    "Roles": ["lab-admins", "media", "media-video"],
+    "EnableFolderRoles": True,
     "EnableLiveTvRoles": True,
     "EnableLiveTv": False,
     "EnableLiveTvManagement": False,
     "LiveTvRoles": ["lab-admins", "live-tv"],
     "LiveTvManagementRoles": [],
-    "FolderRoleMapping": [],
     "RoleClaim": "groups",
     "OidScopes": ["openid", "profile", "email", "groups"],
     "OverrideDefaultScopes": True,
@@ -81,6 +80,23 @@ PROVIDER_CONFIG = {
 }
 
 
+def folder_roles():
+    # Library IDs are installation-specific. Wait for the plugins Job on a fresh server
+    # rather than persisting a partial mapping that won't be refreshed on login.
+    _, libraries = call("GET", "/Library/VirtualFolders")
+    ids = {lib["Name"]: lib["ItemId"] for lib in libraries}
+    video = ("Movies", "Shows", "Anime", "Anime Movies")
+    missing = set((*video, "Music")) - ids.keys()
+    if missing:
+        sys.exit("waiting for Jellyfin libraries: " + ", ".join(sorted(missing)))
+    all_ids = sorted(ids.values())
+    return [
+        {"Role": "lab-admins", "Folders": all_ids},
+        {"Role": "media", "Folders": all_ids},
+        {"Role": "media-video", "Folders": [ids[name] for name in video]},
+    ]
+
+
 def set_config():
     status, config = call("GET", f"/Plugins/{PLUGIN_GUID}/Configuration")
     if status != 200 or config is None:
@@ -88,7 +104,8 @@ def set_config():
     config.setdefault("OidConfigs", {})
     current = config["OidConfigs"].get(PROVIDER_NAME) or {}
     # The plugin records which login is which Jellyfin account here; never reset it.
-    wanted = {**PROVIDER_CONFIG, "CanonicalLinks": current.get("CanonicalLinks") or {}}
+    wanted = {**PROVIDER_CONFIG, "FolderRoleMapping": folder_roles(),
+              "CanonicalLinks": current.get("CanonicalLinks") or {}}
     if current == wanted:
         print(f"{PROVIDER_NAME} provider already configured")
         return

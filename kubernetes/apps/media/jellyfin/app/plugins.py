@@ -1,6 +1,6 @@
 """Jellyfin's plugins, web scripts and theme, idempotently.
 
-1. Plugin repositories and plugins (Jellyfin 12 builds only; 10.x plugins don't load on 12):
+1. Plugin repositories and plugins compatible with Jellyfin 12:
    Open Subtitles, Fanart (official repo); Intro Skipper; InPlayerEpisodePreview (episode list
    in the player); File Transformation + Media Bar (IAmParadox27); JavaScript Injector + Jellyfin
    Enhanced (n00bcodr's Jellyfin 12 manifest). TMDb ships with Jellyfin. Anything missing is
@@ -25,8 +25,8 @@
    SEERR_API_KEY is set: an internal URL for the server-side API calls it makes, a public URL
    for the links it shows users, and auto-import of Jellyfin-linked Seerr users.
 
-These only change the web client and the mobile apps that render it; the Fire TV's Jellyfin
-client (Wholphin) draws its own UI.
+7. Moonbase for Moonfin clients: settings sync, per-user Seerr sign-in and the TMDB key
+   used to check titles against Jellyfin parental limits.
 """
 
 import base64
@@ -45,12 +45,15 @@ EDITORS_CHOICE = "https://github.com/lachlandcp/jellyfin-editors-choice-plugin/r
 INPLAYER = "https://raw.githubusercontent.com/Namo2/InPlayerEpisodePreview/master/manifest.json"
 PARADOX = "https://www.iamparadox.dev/jellyfin/plugins/manifest.json"
 N00BCODR = "https://raw.githubusercontent.com/n00bcodr/jellyfin-plugins/main/12/manifest.json"
+MOONBASE_REPO = "https://raw.githubusercontent.com/Moonfin-Client/Plugin/refs/heads/master/manifest.json"
+MOONBASE = "8c5d0e91-4f2a-4b6d-9e3f-1a7c8d9e0f2b"
 
 REPOSITORIES = [
     ("Intro Skipper", INTRO_SKIPPER),
     ("InPlayerEpisodePreview", INPLAYER),
     ("IAmParadox27", PARADOX),
     ("n00bcodr (Jellyfin 12)", N00BCODR),
+    ("Moonbase", MOONBASE_REPO),
 ]
 # Uninstalled when present, with their repositories. Editor's Choice duplicated Media Bar's
 # home-page banner.
@@ -68,6 +71,7 @@ PLUGINS = [
     ("InPlayerEpisodePreview", "73833d5f-0bcb-45dc-ab8b-7ce668f4345d", INPLAYER),
     ("Media Bar", "08f615ea-2107-4f04-89cc-091035f54448", PARADOX),
     ("Jellyfin Enhanced", "f69e946a-4b3c-4e9a-8f0a-8d7c1b2c4d9b", N00BCODR),
+    ("Moonbase", MOONBASE, MOONBASE_REPO),
 ]
 JS_INJECTOR = "f5a34f7b-2e8a-4e6a-a722-3a216a81b374"
 OPEN_SUBTITLES = "4b9ed42f-5185-48b5-9803-6ff2989014c4"
@@ -312,6 +316,23 @@ def set_jellyseerr() -> None:
     print("Jellyfin Enhanced: Seerr integration set")
 
 
+def set_moonbase() -> None:
+    path = f"/Plugins/{MOONBASE}/Configuration"
+    _, config = call("GET", path)
+    wanted = {"EnableSettingsSync": True, "SeerrEnabled": True, "SeerrUrl": SEERR_INTERNAL_URL}
+    # Seerr sessions belong to users, never the admin API key used by Jellyfin Enhanced.
+    # Keep a key entered in the dashboard until one is supplied through the Secret.
+    if key := os.environ.get("TMDB_API_KEY"):
+        wanted["TmdbApiKey"] = key
+    elif not config.get("TmdbApiKey"):
+        print("Moonbase: no TMDB key; parental limits hide unrated Seerr results")
+    if all(config.get(k) == v for k, v in wanted.items()):
+        return
+    config.update(wanted)
+    call("POST", path, config)
+    print("Moonbase: settings sync and Seerr configured")
+
+
 def set_encoding() -> None:
     _, config = call("GET", "/System/Configuration/encoding")
     if all(config.get(k) == v for k, v in ENCODING.items()):
@@ -333,6 +354,7 @@ def main():
     set_library_options()
     set_open_subtitles()
     set_jellyseerr()
+    set_moonbase()
     set_encoding()
     print("ok")
 

@@ -43,7 +43,7 @@ spec:
   template:
     metadata:
       annotations:
-        media-config/credentials-rev: "2026-11-09T20:40:27Z"
+        media-config/credentials-rev: "2026-12-19T05:09:16Z"
     spec:
       restartPolicy: OnFailure
       serviceAccountName: jellyfin-plugins

@@ -73,10 +73,12 @@ IMAGES = {
 ADMINS = "lab-admins"
 # What a friend can open (each client below lists the groups it lets in):
 #   media    Jellyfin (every library) and the Seerr tile; Seerr itself signs in with Jellyfin
-#   live-tv  Live TV in Jellyfin, on top of media
+#   media-video  Only the four video libraries, instead of media (folder grants are additive)
+#   live-tv  Live TV in Jellyfin, on top of either media group
 #   books    Bindery (as a requester) and Audiobookshelf
 FRIEND_GROUPS = {
     "media": "Movies & TV",
+    "media-video": "Video libraries only",
     "live-tv": "Live TV",
     "books": "Books",
 }
@@ -126,7 +128,7 @@ CLIENTS: dict[str, dict] = {
         "name": "Jellyfin",
         "callbackURLs": ["https://media.z7x.org/sso/OID/redirect/pocket-id"],
         "launchURL": "https://media.z7x.org",
-        "groups": [ADMINS, "media"],
+        "groups": [ADMINS, "media", "media-video"],
     },
     # Only a tile on My Apps: Seerr has no OpenID Connect, so people sign in there with Jellyfin
     # (Quick Connect for Pocket ID users, who have no Jellyfin password). The callback is pinned so
@@ -135,7 +137,7 @@ CLIENTS: dict[str, dict] = {
         "name": "Requests",
         "callbackURLs": ["https://requests.z7x.org/"],
         "launchURL": "https://requests.z7x.org",
-        "groups": [ADMINS, "media"],
+        "groups": [ADMINS, "media", "media-video"],
         "secret": False,
     },
     # Audiobookshelf serves under /audiobookshelf; /mobile-redirect is for its apps' SSO. Its
@@ -339,6 +341,8 @@ def ensure_friend(api: Api, username: str, groups: list[str], gids: dict[str, st
     unknown = [g for g in groups if g not in FRIEND_GROUPS]
     if unknown:
         sys.exit(f"unknown group(s) {', '.join(unknown)}; friends can have {', '.join(FRIEND_GROUPS)}")
+    if "media" in groups and "media-video" in groups:
+        sys.exit("choose media or media-video, not both: media grants all libraries")
     want = sorted(gids[g] for g in groups if g in gids)
     user = next((u for u in api.get_all("/users") if u["username"].lower() == username.lower()), None)
     if user is None:

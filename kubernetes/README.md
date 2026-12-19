@@ -113,7 +113,8 @@ You sign in with a passkey through Pocket ID (`https://id.z7x.org`, `apps/auth/p
   | Group | Opens |
   |---|---|
   | `media` | Jellyfin (every library, no admin) and the Requests tile; Seerr itself signs in with Jellyfin (Quick Connect for Pocket ID users, who have no Jellyfin password) |
-  | `live-tv` | Live TV in Jellyfin, on top of `media` |
+  | `media-video` | Jellyfin (Movies, Shows, Anime, Anime Movies) and Requests. Use **instead of** `media`, since library grants add up. Set the user's rating limit and unrated blocks in Jellyfin separately. |
+  | `live-tv` | Live TV in Jellyfin, on top of either media group |
   | `books` | Bindery (as a requester) and Audiobookshelf |
 
   `scripts/pocket-id.py --add-user leah --groups media,live-tv,books` creates the account (or
@@ -173,8 +174,9 @@ the archived `9p4/jellyfin-plugin-sso`; its `>= 5.1` releases target Jellyfin `>
 the server here) and configures a `pocket-id` OpenID provider: endpoint `https://id.z7x.org`,
 client id `jellyfin` (secret `vault_pocket_id_jellyfin_secret`, provisioned by
 `scripts/pocket-id.py`), scopes `openid profile email groups`, RBAC on (`RoleClaim: groups`):
-`lab-admins` and `media` may sign in, `lab-admins` is Jellyfin admin, every library is open, and
-Live TV is on only for `lab-admins` and `live-tv`. The plugin re-applies those on every Pocket ID
+`lab-admins` (Jellyfin admins) and `media` get all libraries, `media-video` gets the four video
+libraries, and Live TV is on only for `lab-admins` and `live-tv`. Re-run `jellyfin-sso-install`
+after adding or recreating libraries to refresh the IDs. The plugin re-applies grants on every Pocket ID
 login and lands it in the Jellyfin account with the same username (creating one with no usable
 password otherwise); `install-sso.py` never touches its record of which login is which account
 (`CanonicalLinks`). The `jellyfin-sso`
@@ -213,7 +215,18 @@ Modern layout. Every web script and stylesheet is pinned to a release tag in `pl
 them there. Jellyfin Enhanced shows Seerr results in Jellyfin's search and can request from
 there: server-side it calls `seerr.media.svc.cluster.local:5055` with Seerr's API key
 (`SEERR_API_KEY` in `app/plugins-secret.sops.yaml`, copied from Seerr's `settings.json`), and
-links point at `https://requests.z7x.org`. The libraries are Movies, Shows, Music, Anime and Anime
+links point at `https://requests.z7x.org`.
+
+[Moonbase](https://github.com/Moonfin-Client/Plugin/wiki/Seerr-Setup) connects Moonfin apps to
+the same internal Seerr address. Import the Jellyfin user in Seerr or sign in once at
+`requests.z7x.org`, then use **Settings > Integrations > Seerr > Jellyfin** in Moonfin with
+that user's login, not an admin key. Grant **Request** without **Auto-approve** for moderated
+requests. Moonbase needs a TMDB v3 API key to check parental ratings; without one, users with
+a rating limit see no Seerr titles. Set it in **Dashboard > Plugins > Moonbase > Integrations**
+or run `scripts/vault-set.py vault_tmdb_api_key` and `scripts/media-secrets.py` and commit the
+updated secret and Job. This filter applies to Moonbase, not the standalone Seerr website.
+
+The libraries are Movies, Shows, Music, Anime and Anime
 Movies; all of them get English subtitles from Open Subtitles once its login is in:
 
 ```sh
