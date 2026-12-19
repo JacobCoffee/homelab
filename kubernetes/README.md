@@ -93,7 +93,7 @@ token in `cert-manager-issuers` and `external-dns-cloudflare` is the vault's
 
 You sign in with a passkey through Pocket ID (`https://id.z7x.org`, `apps/auth/pocket-id`):
 
-- Grafana, Proxmox (realm `pocket-id`, Ansible `pve_oidc`), Jellyfin in the browser, Bindery,
+- Grafana, Proxmox (realm `pocket-id`, Ansible `pve_oidc`), Jellyfin in the browser, Tracearr, Bindery,
   the Flux web UI and Home Assistant (hass-oidc-auth, Ansible `homeassistant`) have their own
   "Sign in with Pocket ID".
 - The rest of the internal apps have no SSO of their own, so Envoy's OIDC filter sits in front of
@@ -360,9 +360,10 @@ HelmRelease here.
   pause the library in Tdarr, restore the original to `/media/library`, then rescan Jellyfin.
   Processing pauses below 250 GB free. Do not enable the stock HEVC plugin stack.
 - **[Tracearr](https://tracearr.z7x.org)** shows Jellyfin playback, clients and transcode
-  decisions. After the lab-admin passkey, sign in as `jacob` (`vault_tracearr_password` in
-  the Ansible vault, `Homelab: Tracearr` after `scripts/bw-sync.py`). It polls Jellyfin;
-  no server plugin or playback interruption is needed.
+  decisions. Choose **Pocket ID** to sign in. Both the gateway and Tracearr's own OIDC client
+  require `lab-admins`. Keep the owner's Tracearr email identical to the Pocket ID email.
+  For recovery behind the gateway, use `/login?all` with `jacob` and `vault_tracearr_password`
+  (`Homelab: Tracearr` after `scripts/bw-sync.py`).
 - **Skipped:** Profilarr (overlaps with Recyclarr, GUI-only config), Huntarr (automatic
   missing/upgrade searching -- the user drives searches manually here), Byparr/Trawl (FlareSolverr
   itself is still maintained), Swaparr (bundled with Huntarr, narrower than Cleanuparr), Ombi

@@ -61,6 +61,8 @@ SOPS = {
         {"OIDC_CLIENT_SECRET": "vault_pocket_id_audiobookshelf_secret"},
     "kubernetes/apps/media/bindery/app/secret.sops.yaml":
         {"OIDC_CLIENT_SECRET": "vault_pocket_id_bindery_secret"},
+    "kubernetes/apps/media/tracearr/app/secret.sops.yaml":
+        {"OIDC_CLIENT_SECRET": "vault_pocket_id_tracearr_secret"},
 }
 BRANDING = ROOT / "kubernetes/apps/auth/pocket-id/branding"
 # application image endpoint -> (file in BRANDING, query); built by BRANDING/build.py.
@@ -104,6 +106,12 @@ CLIENTS: dict[str, dict] = {
         "name": "Lab apps",
         "callbackURLs": ["https://*.z7x.org/oauth2/callback"],
         "launchURL": "https://start.z7x.org",
+    },
+    "tracearr": {
+        "name": "Tracearr",
+        "callbackURLs": ["https://tracearr.z7x.org/api/v1/auth/oauth2/callback/oidc"],
+        "launchURL": "https://tracearr.z7x.org",
+        "pkceEnabled": True,
     },
     "grafana": {
         "name": "Grafana",

@@ -1,8 +1,4 @@
-"""Creates Tracearr's owner account (native username/password sign-in -- SSO here is the
-gateway's own passkey check, network/lab-sso, not an in-app OIDC client) and connects the existing
-Jellyfin server by API key, idempotently. Both steps are skipped once already done, so re-running
-this Job is safe.
-"""
+"""Bootstrap the recovery owner, connect Jellyfin and use Pocket ID for ordinary sign-ins."""
 
 import json
 import os
@@ -44,17 +40,20 @@ def call(method: str, url: str, body=None, cookie: str | None = None):
 def wait_for_server(tries=90, delay=5):
     for _ in range(tries):
         try:
-            return call("GET", f"{API}/setup/status")[0]
+            # The Job can start while the previous, pre-OIDC pod is still serving.
+            status, _ = call("GET", f"{API}/setup/status")
+            if status["authMethods"]["oidc"]:
+                return status
         except (urllib.error.URLError, TimeoutError):
             pass
         time.sleep(delay)
-    sys.exit(f"Tracearr never became reachable at {TRACEARR_URL}")
+    sys.exit(f"Tracearr never advertised OIDC at {TRACEARR_URL}")
 
 
 def main() -> None:
     status = wait_for_server()
-    if status["hasJellyfinServers"]:
-        print("Tracearr: a Jellyfin server is already connected")
+    if status["hasJellyfinServers"] and status["authMethods"]["ssoOnly"]:
+        print("Tracearr: Jellyfin and SSO already configured")
         return
     if status["needsSetup"]:
         _, cookie = call(
@@ -76,20 +75,24 @@ def main() -> None:
         )
     if not cookie:
         sys.exit("Tracearr: owner sign-in returned no session")
-    call(
-        "POST",
-        f"{API}/auth/jellyfin/connect-api-key",
-        {
-            "serverUrl": JELLYFIN_URL,
-            "serverName": JELLYFIN_SERVER_NAME,
-            "apiKey": JELLYFIN_API_KEY,
-            "publicUrl": JELLYFIN_PUBLIC_URL,
-        },
-        cookie=cookie,
-    )
-    if not call("GET", f"{API}/setup/status")[0]["hasJellyfinServers"]:
-        sys.exit("Tracearr: Jellyfin connection was not saved")
-    print(f"Tracearr: connected Jellyfin server {JELLYFIN_URL!r}")
+    if not status["hasJellyfinServers"]:
+        call(
+            "POST",
+            f"{API}/auth/jellyfin/connect-api-key",
+            {
+                "serverUrl": JELLYFIN_URL,
+                "serverName": JELLYFIN_SERVER_NAME,
+                "apiKey": JELLYFIN_API_KEY,
+                "publicUrl": JELLYFIN_PUBLIC_URL,
+            },
+            cookie=cookie,
+        )
+    if not status["authMethods"]["ssoOnly"]:
+        call("PATCH", f"{API}/settings", {"memberSsoOnly": True}, cookie=cookie)
+    saved, _ = call("GET", f"{API}/setup/status")
+    if not saved["hasJellyfinServers"] or not saved["authMethods"]["ssoOnly"]:
+        sys.exit("Tracearr: Jellyfin or SSO configuration was not saved")
+    print("Tracearr: Jellyfin connected and Pocket ID sign-in enabled")
 
 
 if __name__ == "__main__":
