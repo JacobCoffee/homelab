@@ -96,6 +96,9 @@ UNWANTED = (
 SAB_MISC = {
     "complete_dir": USENET,
     "download_dir": f"{USENET}/incomplete",
+    # SAB takes bytes/s (its "M" suffix is MiB). The queue slider alone resets on restart.
+    "bandwidth_max": "125000000",  # 1 Gbit/s
+    "bandwidth_perc": 90,
     "unwanted_extensions": UNWANTED,
     "unwanted_extensions_mode": 0,  # blacklist
     "action_on_unwanted_extensions": 2,  # fail job (to history), so the *arr picks another release
