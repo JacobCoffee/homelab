@@ -1,0 +1,57 @@
+# Tracearr: real-time Plex/Jellyfin/Emby/tofa/Silo monitoring, watch history and account-sharing
+# detection, polling Jellyfin (no SSE plugin installed -- polling is fine, see app/helmrelease.yaml).
+# Three HelmReleases in this one Kustomization: tracearr (the app), tracearr-timescaledb and
+# tracearr-redis (its required datastores -- see app/helmrelease.yaml for why they're not one
+# all-in-one image or a second controller here). force: true re-creates the (immutable)
+# tracearr-setup Job when its script changes.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: tracearr
+  namespace: flux-system
+spec:
+  targetNamespace: media
+  path: ./kubernetes/apps/media/tracearr/app
+  prune: true
+  wait: true
+  interval: 1h
+  retryInterval: 1m
+  timeout: 10m
+  force: true
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age
+  dependsOn:
+    - name: media-app-template
+    - name: lab-sso
+    - name: jellyfin
+    # components/volsync: the ReplicationSource needs its CRD and controller first.
+    - name: volsync
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  postBuild:
+    # APP/VOLSYNC_CAPACITY: components/volsync (nightly restic backup of the tracearr-timescaledb
+    # PVC to R2 -- the one place Tracearr's actual data lives, not this app's own release name).
+    substitute:
+      APP: tracearr-timescaledb
+      VOLSYNC_CAPACITY: 1Gi
+    substituteFrom:
+      - kind: ConfigMap
+        name: cluster-settings
+      - kind: Secret
+        name: cluster-secrets
+  healthChecks:
+    - apiVersion: helm.toolkit.fluxcd.io/v2
+      kind: HelmRelease
+      name: tracearr
+      namespace: media
+    - apiVersion: helm.toolkit.fluxcd.io/v2
+      kind: HelmRelease
+      name: tracearr-timescaledb
+      namespace: media
+    - apiVersion: helm.toolkit.fluxcd.io/v2
+      kind: HelmRelease
+      name: tracearr-redis
+      namespace: media

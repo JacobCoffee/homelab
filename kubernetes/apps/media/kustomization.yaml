@@ -24,4 +24,5 @@ resources:
   - ./seerr/ks.yaml
   - ./wizarr/ks.yaml
   - ./jellyball/ks.yaml
+  - ./tracearr/ks.yaml
   - ./tdarr/ks.yaml

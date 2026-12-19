@@ -98,7 +98,9 @@ You sign in with a passkey through Pocket ID (`https://id.z7x.org`, `apps/auth/p
   "Sign in with Pocket ID".
 - The rest of the internal apps have no SSO of their own, so Envoy's OIDC filter sits in front of
   them (`apps/network/lab-sso`) and their own logins are off: the *arrs, Bazarr, SABnzbd,
-  Cleanuparr, qBittorrent, Unpackerr, Dispatcharr (the route asserts the user, see "Media stack"), Uptime Kuma's admin UI (`status.z7x.org`), Wizarr's admin UI (`invite.z7x.org`), Jellyball (the route sends its login, see "Media stack") and the start page. Their pods
+  Cleanuparr, qBittorrent, Unpackerr, Tdarr, Dispatcharr (the route asserts the user, see "Media
+  stack"), Uptime Kuma's admin UI (`status.z7x.org`), Wizarr's admin UI (`invite.z7x.org`),
+  Jellyball (the route sends its login, see "Media stack") and the start page. Their pods
   only take traffic from the gateway, their own namespace, `status` and `observability`
   (CiliumNetworkPolicy `lab-sso-ingress`), so going to a pod directly can't skip the passkey.
   In-cluster callers keep using API keys; through the gateway every request needs the passkey
@@ -348,6 +350,19 @@ HelmRelease here.
   (Cloudflare/DDoS-Guard challenge solver for Prowlarr indexers that need it -- still actively
   released, kept over Byparr), Cleanuparr (removes stalled/blocked downloads, the maintained
   successor to Decluttarr).
+- **[Tdarr](https://tdarr.z7x.org)** scans Movies, TV, Anime and Anime Movies hourly and holds
+  new files for an hour. One low-priority CPU worker starts jobs between 01:00 and 07:00 Chicago
+  time. For each language with DTS or TrueHD but no AC3, EAC3 or AAC main track, it appends a
+  Dolby Digital alternative (up to 5.1). Select the **Compatibility** track if a TV is silent.
+  Video, existing audio, subtitles and chapters stay in the file. Before replacing a file, Tdarr
+  keeps the original at the matching path under `/media/tdarr/originals` on the same share.
+  These originals take up space after replacement and are not in the config backup. To roll back,
+  pause the library in Tdarr, restore the original to `/media/library`, then rescan Jellyfin.
+  Processing pauses below 250 GB free. Do not enable the stock HEVC plugin stack.
+- **[Tracearr](https://tracearr.z7x.org)** shows Jellyfin playback, clients and transcode
+  decisions. After the lab-admin passkey, sign in as `jacob` (`vault_tracearr_password` in
+  the Ansible vault, `Homelab: Tracearr` after `scripts/bw-sync.py`). It polls Jellyfin;
+  no server plugin or playback interruption is needed.
 - **Skipped:** Profilarr (overlaps with Recyclarr, GUI-only config), Huntarr (automatic
   missing/upgrade searching -- the user drives searches manually here), Byparr/Trawl (FlareSolverr
   itself is still maintained), Swaparr (bundled with Huntarr, narrower than Cleanuparr), Ombi
@@ -510,7 +525,8 @@ HelmRelease here.
 - **Download wiring (`apps/media/media-config`):** a Job (`app/configure.py`) puts TRaSH's SABnzbd
   settings in place (completed jobs in `/media/downloads/usenet/<category>`, in-progress in
   `.../usenet/incomplete`, categories movies/tv/music/books, the unwanted-extension blacklist
-  that fails fake `.exe`/`.scr` releases) and the Newshosting server; qBittorrent's (save path
+  that fails fake `.exe`/`.scr` releases) and the Newshosting server. SABnzbd defaults to 90% of
+  the 1 Gbps line (900 Mbps, about 107.3 MiB/s); the queue slider is temporary. qBittorrent's (save path
   `/media/downloads/torrents`, Automatic torrent management, the same four categories, and
   minimal seeding: stop at ratio 0.1 or 10 minutes, after which the arrs remove the torrent; it
   never queues a seeding torrent, since a queued one doesn't announce and a private tracker then

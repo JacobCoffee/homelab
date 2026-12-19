@@ -1,0 +1,368 @@
+# ghcr.io/connorgallopo/tracearr 3.3.3 (github.com/connorgallopo/Tracearr), latest as of
+# 2026-12-19: real-time Plex/Jellyfin/Emby/tofa/Silo monitoring, watch history and account-sharing
+# detection. Jellyfin and Emby sessions are detected by polling out of the box (no SSE plugin
+# installed here, per the user's "polling is fine, no Jellyfin restarts, no disruptive changes").
+#
+# Tracearr requires TimescaleDB (PostgreSQL + the timescaledb extension) and Redis -- there's no
+# official all-in-one image safe to run here (the "supervised" tag is explicitly unsupported on
+# VMs/nested containers, which is what every node in this cluster is). Each gets its own
+# HelmRelease/PVC below instead of a second controller in this one, so components/volsync's ${APP}
+# convention (replicationsource.yaml: "PVC expected to be named ${APP}") stays unambiguous: this
+# release's own PVCs are disposable (pg_dump backups Tracearr can recreate, and an image cache
+# rebuildable from Jellyfin), so ../../ks.yaml substitutes APP as tracearr-timescaledb -- the one
+# place the data actually lives -- rather than this release's own name.
+#
+# Auth: a native owner account (tracearr-setup Job, setup.py) -- no in-app OIDC client is
+# registered. SSO is the gateway's passkey check instead (network/lab-sso SecurityPolicy on the
+# tracearr HTTPRoute, applied once this lands), the same split as Wizarr's admin UI and
+# Dispatcharr/Jellyball; Tracearr sits behind it like any other app without its own OIDC wiring.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: tracearr
+  namespace: media
+spec:
+  interval: 1h
+  chartRef:
+    kind: OCIRepository
+    name: app-template
+  values:
+    controllers:
+      tracearr:
+        strategy: Recreate
+        containers:
+          app:
+            image:
+              repository: ghcr.io/connorgallopo/tracearr
+              tag: "3.3.3"
+            env:
+              NODE_ENV: production
+              HOST: 0.0.0.0
+              TZ: America/Chicago
+              LOG_LEVEL: info
+              DATABASE_URL:
+                valueFrom:
+                  secretKeyRef:
+                    name: tracearr
+                    key: DATABASE_URL
+              REDIS_URL: redis://tracearr-redis.media.svc.cluster.local:6379
+              JWT_SECRET:
+                valueFrom:
+                  secretKeyRef:
+                    name: tracearr
+                    key: JWT_SECRET
+              COOKIE_SECRET:
+                valueFrom:
+                  secretKeyRef:
+                    name: tracearr
+                    key: COOKIE_SECRET
+              BETTER_AUTH_SECRET:
+                valueFrom:
+                  secretKeyRef:
+                    name: tracearr
+                    key: BETTER_AUTH_SECRET
+              ENCRYPTION_KEY:
+                valueFrom:
+                  secretKeyRef:
+                    name: tracearr
+                    key: ENCRYPTION_KEY
+              # One reverse-proxy hop (Envoy, network/lab-sso's gateway): the resolved client
+              # address is what Tracearr forwards to Jellyfin's remote-access policy and what its
+              # own sign-in rate limit counts, and TRUST_PROXY=true is what makes session cookies
+              # carry Secure over the gateway's HTTPS.
+              TRUST_PROXY: "true"
+            probes:
+              startup:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /api/v1/setup/status
+                    port: &port 3000
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  # First start runs the database migrations against TimescaleDB.
+                  failureThreshold: 60
+              # tcpSocket, not httpGet: the setup-status handler queries TimescaleDB and Redis, so
+              # a slow database (migrations, a heavy library sync) must not read as a dead process
+              # and restart the pod mid-sync. Readiness still checks the real endpoint.
+              liveness:
+                enabled: true
+                custom: true
+                spec:
+                  tcpSocket:
+                    port: *port
+                  periodSeconds: 15
+                  timeoutSeconds: 5
+              readiness:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /api/v1/setup/status
+                    port: *port
+                  periodSeconds: 15
+                  timeoutSeconds: 5
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
+            resources:
+              requests:
+                cpu: 100m
+                memory: 256Mi
+              # cpu capped: an uncapped initial library sync can burst to a full core, which on a
+              # small node sharing TimescaleDB crowds everything else out.
+              limits:
+                cpu: 500m
+                memory: 1Gi
+    defaultPodOptions:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      # Proxmox CSI PVs here are zone-pinned (hnhv02: hnk8s03 and hnk8s04), not node-pinned, so
+      # both this app and tracearr-timescaledb can run on either; pinned to hnk8s03 (more headroom)
+      # to get both off hnk8s04.
+      nodeSelector:
+        kubernetes.io/hostname: hnk8s03
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
+    service:
+      app:
+        controller: tracearr
+        ports:
+          http:
+            port: *port
+    persistence:
+      # Tracearr's own pg_dump snapshots (Settings > Backup), not the database itself.
+      backups:
+        type: persistentVolumeClaim
+        storageClass: proxmox-vmdata
+        accessMode: ReadWriteOnce
+        size: 10Gi
+        globalMounts:
+          - path: /data/backup
+      # Poster/artwork cache; rebuilt from Jellyfin on loss, but keeping it on a PVC avoids
+      # re-fetching the whole library's posters whenever the pod is recreated.
+      images:
+        type: persistentVolumeClaim
+        storageClass: proxmox-vmdata
+        accessMode: ReadWriteOnce
+        size: 5Gi
+        globalMounts:
+          - path: /data/tracearr/image-cache
+      tmp:
+        type: emptyDir
+        globalMounts:
+          - path: /tmp
+    route:
+      app:
+        hostnames: ["tracearr.z7x.org"]
+        parentRefs:
+          - name: internal
+            namespace: network
+            sectionName: https
+        rules:
+          - backendRefs:
+              - identifier: app
+                port: *port
+---
+# TimescaleDB (pg18.7-ts2.32.3, matching the project's own documented pg18 compose file). Postgres
+# only ever has one writer: Recreate, never two pods sharing the RWO data directory.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: tracearr-timescaledb
+  namespace: media
+spec:
+  interval: 1h
+  chartRef:
+    kind: OCIRepository
+    name: app-template
+  values:
+    controllers:
+      tracearr-timescaledb:
+        strategy: Recreate
+        containers:
+          app:
+            image:
+              repository: timescale/timescaledb-ha
+              tag: "pg18.7-ts2.32.3"
+            # Same flags as Tracearr's own docker-compose.pg18.yml: max_connections leaves
+            # headroom for the app's pool, the rest are TimescaleDB's own recommended settings.
+            # args, not command: the image's own ENTRYPOINT does Patroni/Spilo setup (initdb,
+            # WAL-G, pgdata bootstrap) before exec'ing postgres with these as extra options --
+            # overriding ENTRYPOINT skips all of that and postgres starts against an empty pgdata.
+            args:
+              - postgres
+              - -c
+              - timescaledb.license=timescale
+              - -c
+              - timescaledb.max_tuples_decompressed_per_dml_transaction=100000
+              - -c
+              - max_locks_per_transaction=4096
+              - -c
+              - timescaledb.telemetry_level=off
+              - -c
+              - max_connections=150
+            env:
+              POSTGRES_USER: tracearr
+              POSTGRES_DB: tracearr
+              POSTGRES_PASSWORD:
+                valueFrom:
+                  secretKeyRef:
+                    name: tracearr
+                    key: DB_PASSWORD
+            probes:
+              liveness:
+                enabled: true
+                custom: true
+                spec:
+                  exec:
+                    command: ["pg_isready", "-U", "tracearr"]
+                  initialDelaySeconds: 15
+                  periodSeconds: 15
+              readiness:
+                enabled: true
+                custom: true
+                spec:
+                  exec:
+                    command: ["pg_isready", "-U", "tracearr"]
+                  initialDelaySeconds: 10
+                  periodSeconds: 10
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 1000
+              runAsGroup: 1000
+            resources:
+              requests:
+                cpu: 50m
+                memory: 256Mi
+              limits:
+                memory: 1Gi
+    defaultPodOptions:
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      # Proxmox CSI PVs here are zone-pinned (hnhv02: hnk8s03 and hnk8s04), not node-pinned;
+      # pinned to hnk8s03 (more headroom) to get it off hnk8s04.
+      nodeSelector:
+        kubernetes.io/hostname: hnk8s03
+    service:
+      app:
+        controller: tracearr-timescaledb
+        ports:
+          postgres:
+            port: 5432
+    persistence:
+      data:
+        type: persistentVolumeClaim
+        storageClass: proxmox-vmdata
+        accessMode: ReadWriteOnce
+        size: 10Gi
+        globalMounts:
+          # subPath: the PVC is block-backed (Proxmox CSI, ext4) and carries a lost+found
+          # directory at its root; mounting a subdirectory instead of the PVC root keeps it out
+          # of PGDATA, which initdb refuses to initialize if it isn't empty.
+          - path: /home/postgres/pgdata/data
+            subPath: data
+      # Postgres' shared memory; the default 64Mi emptyDir is too small for TimescaleDB chunks.
+      shm:
+        type: emptyDir
+        medium: Memory
+        sizeLimit: 512Mi
+        globalMounts:
+          - path: /dev/shm
+---
+# Redis: caching and BullMQ background job queues. noeviction is required (BullMQ corrupts queues
+# under any eviction policy); appendonly keeps queued/scheduled jobs across restarts.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: tracearr-redis
+  namespace: media
+spec:
+  interval: 1h
+  chartRef:
+    kind: OCIRepository
+    name: app-template
+  values:
+    controllers:
+      tracearr-redis:
+        strategy: Recreate
+        containers:
+          app:
+            image:
+              repository: redis
+              tag: "8.6.10-alpine3.23"
+            args:
+              - redis-server
+              - --appendonly
+              - "yes"
+              - --maxmemory-policy
+              - noeviction
+            probes:
+              liveness:
+                enabled: true
+                custom: true
+                spec:
+                  exec:
+                    command: ["redis-cli", "ping"]
+                  initialDelaySeconds: 10
+                  periodSeconds: 15
+              readiness:
+                enabled: true
+                custom: true
+                spec:
+                  exec:
+                    command: ["redis-cli", "ping"]
+                  initialDelaySeconds: 5
+                  periodSeconds: 10
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
+            resources:
+              requests:
+                cpu: 25m
+                memory: 64Mi
+              limits:
+                memory: 256Mi
+    defaultPodOptions:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+    service:
+      app:
+        controller: tracearr-redis
+        ports:
+          redis:
+            port: 6379
+    persistence:
+      data:
+        type: persistentVolumeClaim
+        storageClass: proxmox-vmdata
+        accessMode: ReadWriteOnce
+        size: 1Gi
+        globalMounts:
+          - path: /data
+      tmp:
+        type: emptyDir
+        globalMounts:
+          - path: /tmp

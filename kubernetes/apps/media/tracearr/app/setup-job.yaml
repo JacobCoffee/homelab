@@ -1,0 +1,59 @@
+# Creates Tracearr's owner account and connects the existing Jellyfin server (setup.py), purely
+# over Tracearr's own HTTP API. One run per change of the script (hashed ConfigMap name) or of the
+# credentials (bumped below by hand, since this app has no media-config/credentials-rev entry).
+# Re-run by hand:
+#   kubectl -n media delete job tracearr-setup && flux reconcile ks tracearr
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: tracearr-setup
+  namespace: media
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      annotations:
+        tracearr/credentials-rev: "2026-12-19"
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: setup
+          image: python:3.15-slim
+          # -u: unbuffered, so `kubectl logs` shows each step as it happens.
+          command: ["python3", "-u", "/script/setup.py"]
+          env:
+            - name: OWNER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tracearr
+                  key: OWNER_PASSWORD
+            - name: JELLYFIN_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: jellyfin-sso
+                  key: JELLYFIN_API_KEY
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: script
+              mountPath: /script
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: tracearr-setup-script

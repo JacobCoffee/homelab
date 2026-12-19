@@ -45,6 +45,7 @@ ITEMS: dict[str, tuple[str, str, list[str]]] = {
     "Homelab: OPNsense": ("root", "vault_opnsense_root_password",
                           ["https://10.10.10.1", "https://hnfw01.internal.z7x.org", "https://hnfw02.internal.z7x.org"]),
     "Homelab: Audiobookshelf": ("jacob", "vault_audiobookshelf_password", ["https://books.z7x.org"]),
+    "Homelab: Tracearr": ("jacob", "vault_tracearr_password", ["https://tracearr.z7x.org"]),
 }
 
 
