@@ -1,5 +1,5 @@
 """Connect Bazarr to Sonarr/Radarr, give it one "English" language profile applied to every
-series and movie, and turn on a handful of free-to-use subtitle providers plus OpenSubtitles.com,
+series and movie, and turn on account-free subtitle providers,
 idempotently.
 
 1. Bazarr (Python/configparser) has no documented env var for presetting its API key -- it's
@@ -25,19 +25,8 @@ idempotently.
    throws a KeyError on every subsequent profile application (confirmed live against this cluster's
    Bazarr 1.6.2; its only migration for this lives in a startup-only compat pass that never touches
    profiles created later through the API).
-4. Providers: OpenSubtitles.com (account from the jellyfin-plugins Secret's OPENSUBTITLES_USERNAME/
-   PASSWORD -- Jellyfin's Open Subtitles plugin shares the same ~20-downloads/day account quota, see
-   the top-of-repo README note this Job's ks.yaml points at: Bazarr is meant to own subtitle
-   downloading, Jellyfin's plugin should stay off), plus three providers this Bazarr build (1.6.2)
-   can use without ever creating an account: Gestdown (Addic7ed's data without Addic7ed's
-   login/CAPTCHA wall -- Addic7ed itself is in Bazarr's own PROVIDERS_FORCED_OFF list), Embedded
-   Subtitles (pulls tracks already muxed into the file via ffmpeg/ffprobe, both present in this
-   image), and AnimeTosho (anime-only, no account). Podnapisi, mentioned as a TRaSH/community
-   favourite, was removed from Bazarr entirely (app/config.py has "delete podnapisi section since
-   this provider doesn't exist anymore"), so it's not offered here. Jimaku (anime, Jimaku.cc) would
-   be a good fifth provider but its Python class raises ConfigurationError without an api_key --
-   that's a free account with nothing in the vault to source it from yet, so it's left disabled;
-   add a JIMAKU_API_KEY vault entry and a 'jimaku' provider_configs-compatible section if wanted.
+4. Include standalone movie sources: Subvault is episode-only, and embedded subtitles cannot
+   help files with no subtitle tracks. Jellyfin reserves its consumer key for manual requests.
 5. Scoring and sync, from TRaSH's Bazarr-suggested-scoring: minimum score 90 (series) / 80 (movies),
    ffsubsync (subsync.use_subsync) on with a sync-score threshold of 96 (series) / 86 (movies) so
    Bazarr re-times slightly-off subs instead of just accepting them. Upgrading previously-downloaded
@@ -62,13 +51,8 @@ SONARR_HOST, SONARR_PORT = f"sonarr.{SVC}", 8989
 RADARR_HOST, RADARR_PORT = f"radarr.{SVC}", 7878
 SONARR_API_KEY = os.environ["SONARR_API_KEY"]
 RADARR_API_KEY = os.environ["RADARR_API_KEY"]
-OPENSUBTITLES_USERNAME = os.environ.get("OPENSUBTITLES_USERNAME", "")
-OPENSUBTITLES_PASSWORD = os.environ.get("OPENSUBTITLES_PASSWORD", "")
 
-# Account-free providers this Bazarr build ships (subliminal_patch/providers/*.py): a free
-# Addic7ed mirror, the file's own embedded tracks, and an anime-only indexer. opensubtitlescom
-# only goes in if we actually have credentials for it.
-FREE_PROVIDERS = ["gestdown", "embeddedsubtitles", "animetosho"]
+FREE_PROVIDERS = ["subvault", "embeddedsubtitles", "animetosho", "yifysubtitles", "subtitlecat", "bsplayer"]
 
 PROFILE_ID = 1
 PROFILE_NAME = "English"
@@ -161,7 +145,7 @@ def ensure_settings(desired: dict, label: str) -> bool:
                 else current_value == value)
         if not same:
             form[f"settings-{section}-{field}"] = form_value(value)
-            changed.append(f"{section}.{field}={value}")
+            changed.append(f"{section}.{field}")
     if not form:
         return False
     api("POST", "/system/settings", form=form)
@@ -236,18 +220,7 @@ def apply_profile_to_existing() -> None:
 
 
 def ensure_providers() -> None:
-    providers = list(FREE_PROVIDERS)
-    desired = {("general", "enabled_providers"): providers}
-    if OPENSUBTITLES_USERNAME and OPENSUBTITLES_PASSWORD:
-        providers.append("opensubtitlescom")
-        desired |= {
-            ("opensubtitlescom", "username"): OPENSUBTITLES_USERNAME,
-            ("opensubtitlescom", "password"): OPENSUBTITLES_PASSWORD,
-            ("opensubtitlescom", "use_hash"): True,
-        }
-    else:
-        print("Bazarr: OPENSUBTITLES_USERNAME/PASSWORD not set, leaving opensubtitlescom disabled")
-    ensure_settings(desired, "providers")
+    ensure_settings({("general", "enabled_providers"): FREE_PROVIDERS}, "providers")
 
 
 def ensure_scoring() -> None:

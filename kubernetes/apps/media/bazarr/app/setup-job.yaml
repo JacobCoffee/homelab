@@ -1,5 +1,5 @@
 # Connects Bazarr to Sonarr/Radarr, gives it an "English" language profile applied to every
-# series and movie, and turns on OpenSubtitles.com plus three account-free providers (setup.py).
+# series and movie, and turns on account-free providers (setup.py).
 # Mounts the same "bazarr" PVC the HelmRelease uses, read-only, solely to read the API key Bazarr
 # generates for itself on first boot (config.yaml has no env-var override for it). proxmox-vmdata
 # is a ReadWriteOnce block volume attached to one node at a time -- the podAffinity below pins
@@ -45,19 +45,6 @@ spec:
           envFrom:
             - secretRef:
                 name: arr-api-keys
-          env:
-            - name: OPENSUBTITLES_USERNAME
-              valueFrom:
-                secretKeyRef:
-                  name: jellyfin-plugins
-                  key: OPENSUBTITLES_USERNAME
-                  optional: true
-            - name: OPENSUBTITLES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: jellyfin-plugins
-                  key: OPENSUBTITLES_PASSWORD
-                  optional: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

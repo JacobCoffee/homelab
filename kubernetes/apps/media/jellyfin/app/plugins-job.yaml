@@ -43,10 +43,18 @@ spec:
   template:
     metadata:
       annotations:
-        media-config/credentials-rev: "2026-12-19T05:09:16Z"
+        media-config/credentials-rev: "2026-12-21T04:45:26Z"
     spec:
       restartPolicy: OnFailure
       serviceAccountName: jellyfin-plugins
+      # The plugins directory is on Jellyfin's single-node config disk.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: jellyfin
+              topologyKey: kubernetes.io/hostname
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -54,6 +62,40 @@ spec:
         fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        - name: references
+          image: docker.io/jellyfin/jellyfin:12.4.20261026-211555
+          command: ["sh", "-ec", "mkdir -p /build/refs; cp /jellyfin/MediaBrowser.*.dll /jellyfin/Jellyfin.Data.dll /build/refs/"]
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: build
+              mountPath: /build
+        - name: build-subtitles
+          image: mcr.microsoft.com/dotnet/sdk:10.0.103
+          workingDir: /build
+          command: ["sh", "-ec"]
+          args:
+            - |
+              cp /script/HomeSubtitles.* .
+              dotnet build HomeSubtitles.csproj -c Release -o /build/output --disable-build-servers -p:NuGetAudit=false
+          env:
+            - name: HOME
+              value: /build
+            - name: DOTNET_CLI_TELEMETRY_OPTOUT
+              value: "1"
+          securityContext: *locked
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: build
+              mountPath: /build
+            - name: script
+              mountPath: /script
+              readOnly: true
       containers:
         - name: plugins
           image: python:3.15-slim
@@ -82,7 +124,19 @@ spec:
               readOnly: true
             - name: media
               mountPath: /media
+            - name: build
+              mountPath: /build
+              readOnly: true
+            - name: config
+              mountPath: /config
       volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: build
+          emptyDir: {}
+        - name: config
+          persistentVolumeClaim:
+            claimName: jellyfin
         - name: script
           configMap:
             name: jellyfin-plugins-script

@@ -1,7 +1,7 @@
 """Jellyfin's plugins, web scripts and theme, idempotently.
 
 1. Plugin repositories and plugins compatible with Jellyfin 12:
-   Open Subtitles, Fanart (official repo); Intro Skipper; InPlayerEpisodePreview (episode list
+   Fanart (official repo); Intro Skipper; InPlayerEpisodePreview (episode list
    in the player); File Transformation + Media Bar (IAmParadox27); JavaScript Injector + Jellyfin
    Enhanced (n00bcodr's Jellyfin 12 manifest). TMDb ships with Jellyfin. Anything missing is
    installed, then Jellyfin is restarted once to load it. Editor's Choice is uninstalled: its
@@ -17,10 +17,9 @@
    pages) is uploaded and switched on; its hash in the block says which one is up.
 4. Libraries and their options: Movies, Shows, Music, Anime and Anime Movies on the arrs' root
    folders under /media/library (created if missing, the folder added if a library lost it),
-   English subtitles downloaded for Movies, Shows and Anime (Open Subtitles), Fanart added to the
+   English subtitles for Movies, Shows and Anime, Fanart added to the
    image fetchers of type options that list them explicitly.
-5. Open Subtitles login, when OPENSUBTITLES_USERNAME/PASSWORD are set (opensubtitles.com
-   account; scripts/media-secrets.py copies them from the vault).
+5. Home Subtitles: manual OpenSubtitles downloads using the consumer key, independent of Bazarr.
 6. Jellyfin Enhanced's Seerr integration (search results, request button, quota info), when
    SEERR_API_KEY is set: an internal URL for the server-side API calls it makes, a public URL
    for the links it shows users, and auto-import of Jellyfin-linked Seerr users.
@@ -33,11 +32,12 @@ import base64
 import hashlib
 import os
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 
-from jellyfin_api import (ApiError, call, ensure_repositories, install_missing, raw, uninstall,
-                          wait_for_server)
+from jellyfin_api import (ApiError, bare, call, ensure_repositories, install_missing,
+                          installed_plugins, raw, restart_deployment, uninstall, wait_for_server)
 
 OFFICIAL = "https://repo.jellyfin.org/files/plugin/manifest.json"
 INTRO_SKIPPER = "https://intro-skipper.org/manifest.json"
@@ -58,14 +58,16 @@ REPOSITORIES = [
 # Uninstalled when present, with their repositories. Editor's Choice duplicated Media Bar's
 # home-page banner.
 REMOVED_REPOSITORIES = (EDITORS_CHOICE,)
-REMOVED_PLUGINS = [("Editor's Choice", "70bb2ec1-f19e-46b5-b49a-942e6b96ebae")]
+REMOVED_PLUGINS = [
+    ("Editor's Choice", "70bb2ec1-f19e-46b5-b49a-942e6b96ebae"),
+    ("Open Subtitles", "4b9ed42f-5185-48b5-9803-6ff2989014c4"),
+]
 
 # (package name, GUID, repository). Dependencies first: Media Bar and InPlayerEpisodePreview
 # inject through File Transformation; KefinTweaks/jf-avatars need the JavaScript Injector.
 PLUGINS = [
     ("File Transformation", "5e87cc92-571a-4d8d-8d98-d2d4147f9f90", PARADOX),
     ("JavaScript Injector", "f5a34f7b-2e8a-4e6a-a722-3a216a81b374", N00BCODR),
-    ("Open Subtitles", "4b9ed42f-5185-48b5-9803-6ff2989014c4", OFFICIAL),
     ("Fanart", "170a157f-ac6c-437a-abdd-ca9c25cebd39", OFFICIAL),
     ("Intro Skipper", "c83d86bb-a1e0-4c35-a113-e2101cf4ee6b", INTRO_SKIPPER),
     ("InPlayerEpisodePreview", "73833d5f-0bcb-45dc-ab8b-7ce668f4345d", INPLAYER),
@@ -74,7 +76,7 @@ PLUGINS = [
     ("Moonbase", MOONBASE, MOONBASE_REPO),
 ]
 JS_INJECTOR = "f5a34f7b-2e8a-4e6a-a722-3a216a81b374"
-OPEN_SUBTITLES = "4b9ed42f-5185-48b5-9803-6ff2989014c4"
+HOME_SUBTITLES = "fdf19e50-09d8-4d87-a801-160b1183547c"
 
 # (name, collection type, folder): the root folders media-config gives Radarr, Sonarr and Lidarr.
 # /media/library/books (Bindery) has no library: Jellyfin's book support is basic. Anime and Anime
@@ -279,17 +281,24 @@ def set_library_options() -> None:
             print(f"library {folder['Name']}: options set")
 
 
-def set_open_subtitles() -> None:
-    user, password = os.environ.get("OPENSUBTITLES_USERNAME", ""), os.environ.get("OPENSUBTITLES_PASSWORD", "")
-    if not (user and password):
-        print("Open Subtitles: credentials not set yet, login skipped")
-        return
-    _, config = call("GET", f"/Plugins/{OPEN_SUBTITLES}/Configuration")
-    # The password can't be compared reliably (the plugin may rewrite it), so it's written on
-    # every run; this Job only runs when its script or credentials change.
-    config.update(Username=user, Password=password, CredentialsInvalid=False)
-    call("POST", f"/Plugins/{OPEN_SUBTITLES}/Configuration", config)
-    print("Open Subtitles: login set")
+def stage_subtitles() -> Path:
+    """Replace files atomically; keep a pending marker across interrupted setup Jobs."""
+    root = Path("/config/plugins")
+    key = root / "configurations/HomeSubtitles.key"
+    dll = root / "HomeSubtitles/HomeSubtitles.dll"
+    pending = root / ".home-subtitles-pending"
+    assembly = Path("/build/output/HomeSubtitles.dll").read_bytes()
+    for path, data in [(key, os.environ["OPENSUBTITLES_API_KEY"].encode()), (dll, assembly)]:
+        if path.exists() and path.read_bytes() == data:
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path == dll:
+            pending.touch()
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(data)
+        tmp.chmod(0o600)
+        tmp.replace(path)
+    return pending
 
 
 def set_jellyseerr() -> None:
@@ -345,14 +354,24 @@ def set_encoding() -> None:
 def main():
     wait_for_server()
     ensure_repositories(REPOSITORIES, remove=REMOVED_REPOSITORIES)
+    pending = stage_subtitles()
+    # The package helpers restart the server if the installed set changes. Only a
+    # standalone change to the local assembly needs its own restart.
+    before = installed_plugins().keys()
     uninstall(REMOVED_PLUGINS)
     install_missing(PLUGINS)
+    if pending.exists() and before == installed_plugins().keys():
+        restart_deployment()
+        time.sleep(20)
+        wait_for_server()
+    if installed_plugins().get(bare(HOME_SUBTITLES), {}).get("Status") != "Active":
+        sys.exit("Home Subtitles failed to load")
+    pending.unlink(missing_ok=True)
     set_scripts()
     set_branding()
     ensure_library_dirs()
     ensure_libraries()
     set_library_options()
-    set_open_subtitles()
     set_jellyseerr()
     set_moonbase()
     set_encoding()

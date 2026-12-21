@@ -10,7 +10,8 @@ spec:
   wait: true
   interval: 1h
   retryInterval: 1m
-  timeout: 5m
+  # Plugin installs wait for playback (including paused sessions) to finish.
+  timeout: 6h
   force: true
   dependsOn:
     - name: media-share

@@ -136,6 +136,8 @@ def uninstall(unwanted: list[tuple[str, str]]) -> None:
     if not present:
         return
     for name, guid in present:
+        if have[bare(guid)].get("Status") == "Deleted":
+            continue
         print(f"uninstalling {name}")
         call("DELETE", f"/Plugins/{guid}")
     print("restarting the jellyfin Deployment to unload them")
@@ -158,6 +160,18 @@ def uninstall(unwanted: list[tuple[str, str]]) -> None:
 
 def restart_deployment():
     """`kubectl rollout restart deploy/jellyfin`: the Job's ServiceAccount may patch only that."""
+    # A paused stream is still using the server. Require a quiet interval, not a gap between episodes.
+    print("Waiting for 60 seconds without playing or paused sessions before restarting Jellyfin", flush=True)
+    idle_since = None
+    while True:
+        _, sessions = call("GET", "/Sessions")
+        if any(s.get("NowPlayingItem") for s in sessions):
+            idle_since = None
+        elif idle_since is None:
+            idle_since = time.monotonic()
+        elif time.monotonic() - idle_since >= 60:
+            break
+        time.sleep(15)
     sa = "/var/run/secrets/kubernetes.io/serviceaccount"
     token = open(f"{sa}/token").read()
     patch = {"spec": {"template": {"metadata": {"annotations": {

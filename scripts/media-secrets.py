@@ -8,7 +8,7 @@ Job's credentials-rev annotation so Flux re-runs it (force: true re-creates a Jo
 change).
 
     scripts/vault-set.py vault_newshosting_username vault_newshosting_password vault_nzbfinder_api_key \\
-        vault_opensubtitles_username vault_opensubtitles_password vault_local_news_match
+        vault_opensubtitles_api_key vault_local_news_match
     scripts/media-secrets.py   # then commit the files it names
 
 Values never touch argv; each goes from the vault straight to `sops set --value-stdin`. Keys
@@ -37,8 +37,7 @@ TARGETS = [
         "vault_mam_id": "MAM_ID",
     }),
     (MEDIA / "jellyfin/app/plugins-secret.sops.yaml", MEDIA / "jellyfin/app/plugins-job.yaml", {
-        "vault_opensubtitles_username": "OPENSUBTITLES_USERNAME",
-        "vault_opensubtitles_password": "OPENSUBTITLES_PASSWORD",
+        "vault_opensubtitles_api_key": "OPENSUBTITLES_API_KEY",
         "vault_tmdb_api_key": "TMDB_API_KEY",
         # Not Ansible-sourced: copy it from Seerr's settings.json (main.apiKey) into the vault by
         # hand if you want it refreshed through this script; otherwise set it directly with

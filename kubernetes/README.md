@@ -206,7 +206,7 @@ next Flux apply.
 ## Jellyfin plugins and theme
 
 The `jellyfin-plugins` Job (`apps/media/jellyfin/app/plugins.py`; it shares `jellyfin_api.py`
-with the SSO Job) installs, from their repositories' Jellyfin 12 builds: Open Subtitles, Fanart,
+with the SSO Job) installs Home Subtitles and, from their repositories' Jellyfin 12 builds, Fanart,
 Intro Skipper, InPlayerEpisodePreview (episode list in the player), File Transformation + Media
 Bar, JavaScript Injector + Jellyfin Enhanced. TMDb ships with Jellyfin. It then restarts Jellyfin
 once to load what's new. Editor's Choice is uninstalled (its banner stacked on Media Bar's;
@@ -229,10 +229,13 @@ or run `scripts/vault-set.py vault_tmdb_api_key` and `scripts/media-secrets.py` 
 updated secret and Job. This filter applies to Moonbase, not the standalone Seerr website.
 
 The libraries are Movies, Shows, Music, Anime and Anime
-Movies; all of them get English subtitles from Open Subtitles once its login is in:
+Movies. Bazarr supplies automatic English subtitles. For manual in-player downloads the
+Home Subtitles plugin uses an OpenSubtitles.com consumer key, not an account password.
+The anonymous quota is small (five downloads per day). Plugin updates wait for one minute
+without playback, including paused streams, before restarting Jellyfin.
 
 ```sh
-scripts/vault-set.py vault_opensubtitles_username vault_opensubtitles_password   # opensubtitles.com
+scripts/vault-set.py vault_opensubtitles_api_key
 scripts/media-secrets.py                                                         # commit what it lists
 ```
 
@@ -464,11 +467,9 @@ HelmRelease here.
 - **Subtitles (`apps/media/bazarr`):** the `bazarr-setup` Job (`app/setup.py`) connects Sonarr and
   Radarr and creates one "English" language profile. It is the default and is applied to
   everything already in the library. Scoring follows TRaSH's suggestions (minimum 90 for episodes,
-  80 for movies), with ffsubsync timing correction on. Providers: OpenSubtitles.com (the
-  `jellyfin-plugins` secret's `OPENSUBTITLES_*` login), Gestdown (Addic7ed without the CAPTCHA),
-  Embedded Subtitles (English tracks already inside the file) and Anime Tosho (anime). Bazarr
-  owns automatic downloads; Jellyfin's Open Subtitles plugin is only used when someone searches
-  from the player. The Job mounts Bazarr's PVC read-only to read its API key, so it runs on
+  80 for movies), with ffsubsync timing correction on. YIFY Subtitles, SubtitleCat and BSPlayer
+  cover movies without embedded tracks. Subvault, Embedded Subtitles and Anime Tosho remain
+  enabled. The Job mounts Bazarr's PVC read-only to read its API key, so it runs on
   Bazarr's node.
 - **Cleanup (`apps/media/cleanuparr`):** the `cleanuparr-setup` Job (`app/setup.py`) connects
   Sonarr/Radarr/Lidarr, qBittorrent and SABnzbd. **Queue Cleaner:** 3 strikes for failed imports,

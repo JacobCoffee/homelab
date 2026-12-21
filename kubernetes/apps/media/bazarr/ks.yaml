@@ -1,6 +1,6 @@
 # Bazarr plus its setup Job (app/setup.py): Sonarr/Radarr connections, an "English" language
-# profile applied to every series and movie, and subtitle providers (OpenSubtitles.com plus three
-# account-free ones). force: true re-creates the (immutable) Job when its script or the
+# profile applied to every series and movie, and account-free subtitle providers.
+# force: true re-creates the (immutable) Job when its script or the
 # media-config/credentials-rev annotation changes, so each change runs it once.
 
 apiVersion: kustomize.toolkit.fluxcd.io/v1
