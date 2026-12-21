@@ -1,0 +1,111 @@
+# One persistent workspace. ttyd binds only loopback; login.yaml adds the OIDC sidecar.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: omp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: omp
+  template:
+    metadata:
+      labels:
+        app: omp
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: fetch-binaries
+          image: python:3.15-slim
+          command: ["python3", "/opt/omp-scripts/fetch-binaries.py"]
+          env:
+            - name: HOME
+              value: /home/omp
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: home
+              mountPath: /home/omp
+            - name: scripts
+              mountPath: /opt/omp-scripts
+              readOnly: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      containers:
+        - name: omp
+          image: python:3.15-slim
+          command: ["/bin/sh", "/opt/omp-scripts/launch.sh"]
+          env:
+            - name: HOME
+              value: /home/omp
+            - name: PATH
+              value: /home/omp/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          ports:
+            - name: ttyd
+              containerPort: 7681
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: home
+              mountPath: /home/omp
+            - name: scripts
+              mountPath: /opt/omp-scripts
+              readOnly: true
+            - name: context
+              mountPath: /home/omp/work/AGENTS.md
+              subPath: AGENTS.md
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            exec:
+              command: ["curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:7681/"]
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: omp
+        - name: scripts
+          configMap:
+            name: omp-scripts
+            defaultMode: 0555
+        - name: context
+          configMap:
+            name: omp-context
+            items:
+              - key: AGENTS.md
+                path: AGENTS.md
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi

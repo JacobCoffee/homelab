@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: omp
+spec:
+  selector:
+    app: omp
+  ports:
+    - name: http
+      port: 4180
+      targetPort: 4180
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: omp
+spec:
+  parentRefs:
+    - name: internal
+      namespace: network
+      sectionName: https
+  hostnames: [omp.z7x.org]
+  rules:
+    - filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Content-Security-Policy
+                value: "frame-ancestors 'none'; base-uri 'none'"
+              - name: Cache-Control
+                value: no-store
+              - name: Referrer-Policy
+                value: no-referrer
+      backendRefs:
+        - name: omp
+          port: 4180

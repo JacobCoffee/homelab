@@ -1,0 +1,16 @@
+# Persists $HOME for the omp Deployment (see deployment.yaml): provider sign-ins/sessions under
+# ~/.omp, the tmux/ttyd/omp/curl binaries fetched and sha256-verified by the fetch-binaries
+# initContainer (so a pod restart reuses them instead of re-downloading), and the omp working
+# directory (~/work). RWO + proxmox-vmdata (dynamic, WaitForFirstConsumer) matches the
+# Deployment's single replica and Recreate strategy: the old pod's volume attachment is released
+# before the new one claims it, so there's never a dual-attach wait.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: omp
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: proxmox-vmdata
+  resources:
+    requests:
+      storage: 10Gi

@@ -1,0 +1,62 @@
+# Only this sidecar listens on the pod IP. Losing the proxy must never expose the terminal.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: omp
+spec:
+  template:
+    spec:
+      containers:
+        - name: login
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+          args:
+            - --http-address=0.0.0.0:4180
+            - --upstream=http://127.0.0.1:7681/
+            - --reverse-proxy=true
+            - --trusted-proxy-ip=10.244.0.0/16
+            - --provider=oidc
+            - --oidc-issuer-url=https://id.z7x.org
+            - --client-id=omp
+            - --redirect-url=https://omp.z7x.org/oauth2/callback
+            - --code-challenge-method=S256
+            - --scope=openid email profile groups
+            - --authenticated-emails-file=/etc/omp/owner
+            - --allowed-group=lab-admins
+            - --skip-provider-button=true
+            - --cookie-name=__Host-omp
+            - --cookie-secure=true
+            - --cookie-samesite=lax
+            - --cookie-expire=1h
+            - --session-cookie-minimal=true
+            - --pass-basic-auth=false
+            - --pass-user-headers=false
+            - --request-logging=false
+          envFrom:
+            - secretRef:
+                name: omp-oidc
+          ports:
+            - name: login
+              containerPort: 4180
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: login
+          volumeMounts:
+            - name: owner
+              mountPath: /etc/omp
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: owner
+          configMap:
+            name: omp-owner

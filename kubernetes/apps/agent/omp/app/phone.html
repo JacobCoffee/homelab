@@ -1,0 +1,55 @@
+<style>
+  #keys { display: none; }
+  @media (pointer: coarse), (max-width: 700px) {
+    body { background: #0b0f14; display: flex; flex-direction: column; }
+    #terminal-container { flex: 1; min-height: 0; width: 100%; }
+    #keys {
+      display: flex; gap: 4px; background: #151d27; padding: 6px;
+      padding-bottom: max(6px, env(safe-area-inset-bottom));
+    }
+    #keys button {
+      flex: 1; min-width: 44px; min-height: 44px; padding: 0;
+      border: 0; border-radius: 7px; background: #263444; color: #e6edf3;
+      font: 500 16px system-ui; touch-action: manipulation; user-select: none;
+    }
+    #keys button:last-child { flex: 1.4; background: #98d7ff; color: #0b2031; }
+    #keys button:focus-visible { outline: 2px solid #98d7ff; }
+    #keys button:active { background: #ceeaff; color: #0b2031; }
+    #keys svg { width: 22px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 2; }
+  }
+</style>
+<div id="keys" role="group" aria-label="Terminal keys" inert>
+  <button>Esc</button>
+  <button>Tab</button>
+  <button aria-label="Up"><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+  <button aria-label="Down"><svg viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></button>
+  <button aria-label="Interrupt">Ctrl C</button>
+  <button>Enter</button>
+</div>
+<script>
+  const keys = document.getElementById('keys');
+  const codes = ['\x1b', '\t', '\x1b[A', '\x1b[B', '\x03', '\r'];
+  keys.addEventListener('pointerdown', event => event.preventDefault());
+  [...keys.children].forEach((key, i) => {
+    key.onclick = () => window.term.input(codes[i]);
+  });
+  function fitScreen() {
+    const phone = keys.offsetHeight > 0;
+    document.body.style.height = phone ? `${visualViewport.height}px` : '';
+    document.body.style.transform = phone ? `translateY(${visualViewport.offsetTop}px)` : '';
+    window.term.options.fontSize = phone ? 13 : 16;
+    window.term.fit();
+  }
+  // ttyd mounts xterm after fetching its token, which can finish after window.load.
+  function connectKeys() {
+    if (!window.term?.element) return;
+    ready.disconnect();
+    keys.inert = false;
+    visualViewport.addEventListener('resize', fitScreen);
+    visualViewport.addEventListener('scroll', fitScreen);
+    fitScreen();
+  }
+  const ready = new MutationObserver(connectKeys);
+  ready.observe(document.body, {childList: true, subtree: true});
+  connectKeys();
+</script>

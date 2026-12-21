@@ -1,0 +1,41 @@
+# Only OMP (agent namespace, app: omp) can reach GET /playback; kubelet probes come from the node
+# (entity host). Excluded from network/lab-sso's media-wide lab-sso-ingress policy, since that
+# policy is for apps sitting behind the SSO gateway -- this one has no route at all.
+# Egress is locked to kube-dns (to resolve jellyfin's Service name) and jellyfin:8096 itself;
+# nothing else, so a compromised pod can't reach anything but the one upstream it's meant to read.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: playback-reader
+  namespace: media
+spec:
+  endpointSelector:
+    matchLabels:
+      app: playback-reader
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: agent
+            app: omp
+    - fromEntities:
+        - host
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            app.kubernetes.io/name: jellyfin
+      toPorts:
+        - ports:
+            - port: "8096"
+              protocol: TCP

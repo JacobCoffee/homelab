@@ -1,0 +1,73 @@
+# Read-only Jellyfin playback diagnostics for OMP (see playback_reader.py). Reads
+# JELLYFIN_API_KEY from the jellyfin app's own jellyfin-sso Secret -- no Secret of its own. Only
+# this Deployment's CiliumNetworkPolicy (networkpolicy.yaml) can reach it, and it itself can reach
+# nothing but kube-dns and jellyfin:8096.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: playback-reader
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: playback-reader
+  template:
+    metadata:
+      labels:
+        app: playback-reader
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: playback-reader
+          image: python:3.15-slim
+          command: ["python3", "-u", "/script/playback_reader.py"]
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: JELLYFIN_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: jellyfin-sso
+                  key: JELLYFIN_API_KEY
+          ports:
+            - name: http
+              containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: script
+              mountPath: /script
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: playback-reader-script

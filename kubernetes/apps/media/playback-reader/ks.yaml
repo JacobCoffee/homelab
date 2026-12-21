@@ -1,0 +1,27 @@
+# Read-only Jellyfin playback diagnostics for OMP: playback-reader.media.svc.cluster.local:8080,
+# GET /playback only (see app/playback_reader.py). No route of its own -- OMP (agent namespace)
+# reaches it in-cluster; app/networkpolicy.yaml is the only thing allowed to.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: playback-reader
+  namespace: flux-system
+spec:
+  targetNamespace: media
+  path: ./kubernetes/apps/media/playback-reader/app
+  prune: true
+  wait: true
+  interval: 1h
+  retryInterval: 1m
+  timeout: 5m
+  dependsOn:
+    - name: lab-sso
+    - name: jellyfin
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  healthChecks:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: playback-reader
+      namespace: media
