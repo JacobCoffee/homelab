@@ -10,7 +10,14 @@ AuthorizedKeysFile /etc/omp_authorized_keys
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin no
-DisableForwarding yes
+# OpenSSH shares the local forwarding gate between TCP and direct-streamlocal.
+# Match only the two literal Unix paths, never a TCP host. Brackets preserve slashes.
+AllowStreamLocalForwarding local
+AllowTcpForwarding local
+PermitOpen [/home/omp/.config/herdr/herdr.sock]:* [/home/omp/.config/herdr/herdr-client.sock]:*
+AllowAgentForwarding no
+X11Forwarding no
+PermitTunnel no
 PermitUserRC no
 PermitUserEnvironment no
 MaxAuthTries 3
