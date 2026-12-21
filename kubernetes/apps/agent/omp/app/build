@@ -1,0 +1,13 @@
+#!/usr/bin/python3
+"""Run a build in a sibling container with only the work tree, never the agent's home."""
+import os
+import shlex
+import sys
+from pathlib import Path
+
+if not sys.argv[1:] or not Path.cwd().is_relative_to(Path.home() / "work"):
+    sys.exit("Usage: from ~/work or a project below it, run build COMMAND [ARGS...]")
+workdir = Path("/work") / Path.cwd().relative_to(Path.home() / "work")
+os.execvp("ssh", ["ssh", "-F", "/dev/null", "-i", "/keys/id", "-oIdentitiesOnly=yes", "-oBatchMode=yes",
+                 "-oUserKnownHostsFile=/keys/known_hosts", "-oStrictHostKeyChecking=yes", "-p", "2223",
+                 "node@127.0.0.1", f"cd {shlex.quote(str(workdir))} && exec {shlex.join(sys.argv[1:])}"])

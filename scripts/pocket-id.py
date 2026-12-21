@@ -65,6 +65,8 @@ SOPS = {
         {"OIDC_CLIENT_SECRET": "vault_pocket_id_tracearr_secret"},
     "kubernetes/apps/agent/omp/app/secret.sops.yaml":
         {"OAUTH2_PROXY_CLIENT_SECRET": "vault_pocket_id_omp_secret"},
+    "kubernetes/apps/agent/operations/app/secret.sops.yaml":
+        {"OAUTH2_PROXY_CLIENT_SECRET": "vault_pocket_id_operations_secret"},
 }
 BRANDING = ROOT / "kubernetes/apps/auth/pocket-id/branding"
 # application image endpoint -> (file in BRANDING, query); built by BRANDING/build.py.
@@ -113,6 +115,11 @@ CLIENTS: dict[str, dict] = {
         "name": "Homelab OMP",
         "callbackURLs": ["https://omp.z7x.org/oauth2/callback"],
         "launchURL": "https://omp.z7x.org",
+        "pkceEnabled": True,
+    },
+    "operations": {
+        "name": "Approve homelab changes",
+        "callbackURLs": ["https://action.z7x.org/oauth2/callback"],
         "pkceEnabled": True,
     },
     "tracearr": {

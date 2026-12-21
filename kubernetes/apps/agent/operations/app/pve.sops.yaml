@@ -1,0 +1,22 @@
+apiVersion: v1
+data:
+    token: ENC[AES256_GCM,data:RuMcuMF03+4PPPUc82CKfa9mYmLcQ9xczgCyBca8S8dE1ZtpkTPW1f9EzcHkHwu2,iv:NBPuOLAA1+S21SDiPbgYQ2SRdZydClXz0gf/aNdBlrM=,tag:2jG4AgzVnAcfvNnYfjZF/A==,type:str]
+kind: Secret
+metadata:
+    name: operations-pve
+    namespace: agent
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBBNmdpSW1qa1AreFJheXVU
+            MkdYWUVqdGlHOXpLQVVMMkxtWTZkV1o4VWtjCmdvZU95eTVvcFJjRWlDTGVIZzdM
+            RU5EYS85OWFRalMxd1BKUm5mT0Vydk0KLS0tIDFLTmtFNEVncDVtZE5ENFQ3RFo2
+            RXBpUzBPSC9DRkF2SGlqc0lkc3ltdVEKbILQwYTZluvj8GWXeIwb7x2emZp1bJ0x
+            4yqqXkXmyxrJ0bgke5JYLd3a+E8gYUYXEzHoBRpXHu5bmnT5P0/F6A==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age18f3u9f99jcwf9mul035mnwnhjpxhqwuqtskrur9nvz40aul8pehqx6egke
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-21T05:39:33Z"
+    mac: ENC[AES256_GCM,data:QxetM6+/g5jI6/cRmS/qLmXBKCEJoPQ17EVmNZ4MJsYhO8Xp3sAqwSWlO9zIdo/2mkHnTh3VceG3cWCkMxLB1geqBPhONx1UUL9eGBsQlbwTokICAGwwpVbXvIV9dLRCluaMkdKo7MXah0PysDbz7O4+8ULqkmZnDzxTqi5hYew=,iv:maaQJViLea9faTjrNVws+B25V95+G7QENccLiCA6iv8=,tag:jh9h4/iW33g1+h95jlknFQ==,type:str]
+    version: 3.13.3

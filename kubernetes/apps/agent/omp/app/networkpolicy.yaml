@@ -15,6 +15,15 @@ spec:
         - ports:
             - port: "4180"
               protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: tailscale
+            tailscale.com/parent-resource: omp-ssh
+            tailscale.com/parent-resource-ns: agent
+      toPorts:
+        - ports:
+            - port: "22"
+              protocol: TCP
   egress:
     - toEndpoints:
         - matchLabels:
@@ -31,6 +40,15 @@ spec:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: media
             app: playback-reader
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            app: request-gateway
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: agent
+            app: operations
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: agent
+            app: wow
       toPorts:
         - ports:
             - port: "8080"
@@ -46,10 +64,27 @@ spec:
           serverNames: [id.z7x.org]
     - toFQDNs:
         - matchName: github.com
+        - matchName: api.github.com
+        - matchName: uploads.github.com
+        - matchName: raw.githubusercontent.com
+        - matchName: codeload.github.com
+        - matchName: objects.githubusercontent.com
+        - matchName: deb.debian.org
+        - matchName: registry.npmjs.org
+        - matchName: pypi.org
+        - matchName: files.pythonhosted.org
+        - matchName: heeler-apns.bybee.dev
+        - matchName: releases.openai.com
+        - matchName: downloads.claude.ai
+        - matchName: opencode.ai
+        - matchName: models.dev
         - matchName: release-assets.githubusercontent.com
         - matchName: api.openai.com
         - matchName: auth.openai.com
         - matchName: chatgpt.com
+        - matchName: ws.chatgpt.com
+        - matchName: auth0.openai.com
+        - matchName: auth.anthropic.com
         - matchName: api.anthropic.com
         - matchName: console.anthropic.com
         - matchName: platform.claude.com

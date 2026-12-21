@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+# Herdr records OMP's session path as soon as the pane starts. OMP only writes
+# the JSONL after the first exchange. Never silently resume a different chat.
+case "${1-}" in
+  --resume="$HOME"/.omp/agent/sessions/*.jsonl)
+    if [ -n "${HERDR_PANE_ID:-}" ] && [ ! -e "${1#--resume=}" ]; then
+      echo 'No saved transcript for this pane. Starting a new conversation.' >&2
+      shift
+    fi
+    ;;
+esac
+# Keep login, doctor, config, etc. as standalone subcommands.
+case "${1-}" in
+  ''|-*) set -- --approval-mode always-ask --no-extensions -e "$HOME/.omp/agent/extensions/herdr-omp-agent-state.ts" "$@" ;;
+esac
+exec "$HOME/.local/bin/omp" "$@"

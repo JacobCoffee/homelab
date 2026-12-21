@@ -1,4 +1,3 @@
-# One persistent workspace. ttyd binds only loopback; login.yaml adds the OIDC sidecar.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -16,6 +15,7 @@ spec:
         app: omp
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       nodeSelector:
         kubernetes.io/arch: amd64
       securityContext:
@@ -27,71 +27,107 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: fetch-binaries
-          image: python:3.15-slim
-          command: ["python3", "/opt/omp-scripts/fetch-binaries.py"]
-          env:
-            - name: HOME
-              value: /home/omp
-            - name: PYTHONDONTWRITEBYTECODE
-              value: "1"
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
-          volumeMounts:
-            - name: home
-              mountPath: /home/omp
-            - name: scripts
-              mountPath: /opt/omp-scripts
-              readOnly: true
-          resources:
-            requests:
-              cpu: 50m
-              memory: 128Mi
-            limits:
-              memory: 512Mi
-      containers:
-        - name: omp
-          image: python:3.15-slim
-          command: ["/bin/sh", "/opt/omp-scripts/launch.sh"]
-          env:
+          image: &image node:24-trixie@sha256:d1ad65ef0c4244223de9fb5fb5752cf756231585484fd1de67e1d66e156ca4c5
+          command: [/bin/bash, -ec]
+          args:
+            - |
+              umask 077
+              python3 /opt/omp-scripts/fetch-binaries.py
+              sh /opt/omp-scripts/tools.sh
+              sh /opt/omp-scripts/heeler.sh install
+              # Per-pod keys. Neither build-side key grants login to the workstation.
+              mkdir -p /keys/{client,server}
+              for file in /keys/client/id /keys/server/host; do
+                test -s "$file" || ssh-keygen -q -t ed25519 -N '' -f "$file"
+              done
+              cp /keys/client/id.pub /keys/server/authorized_keys
+              echo "[127.0.0.1]:2223 $(cat /keys/server/host.pub)" > /keys/client/known_hosts
+          env: &environment
             - name: HOME
               value: /home/omp
             - name: PATH
-              value: /home/omp/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+              value: /opt/omp-scripts:/home/omp/.local/bin:/usr/local/bin:/usr/bin:/bin
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"
-          ports:
-            - name: ttyd
-              containerPort: 7681
-          securityContext:
+          securityContext: &security
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
-              drop: ["ALL"]
+              drop: [ALL]
           volumeMounts:
-            - name: home
-              mountPath: /home/omp
-            - name: scripts
-              mountPath: /opt/omp-scripts
-              readOnly: true
-            - name: context
-              mountPath: /home/omp/work/AGENTS.md
-              subPath: AGENTS.md
-              readOnly: true
-            - name: tmp
-              mountPath: /tmp
+            - &home {name: home, mountPath: /home/omp}
+            - &scripts {name: scripts, mountPath: /opt/omp-scripts, readOnly: true}
+            - {name: ssh, mountPath: /opt/ssh}
+            - {name: build-keys, mountPath: /keys}
+            - &tmp {name: tmp, mountPath: /tmp}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 1Gi}
+      containers:
+        - name: omp
+          image: *image
+          command: [/bin/bash, /opt/omp-scripts/launch.sh]
+          env: *environment
+          ports:
+            - {name: ssh, containerPort: 22}
+            - {name: ttyd, containerPort: 7681}
+          securityContext: *security
+          volumeMounts:
+            - *home
+            - *scripts
+            - *tmp
+            - &ssh {name: ssh, mountPath: /opt/ssh, subPath: pkg, readOnly: true}
+            - {name: host, mountPath: /etc/ssh, readOnly: true}
+            - {name: scripts, mountPath: /etc/omp_authorized_keys, subPath: authorized_keys, readOnly: true}
+            - {name: build-keys, mountPath: /keys, subPath: client, readOnly: true}
+            - {name: context, mountPath: /etc/passwd, subPath: passwd, readOnly: true}
+            - {name: context, mountPath: /etc/profile.d/omp.sh, subPath: profile, readOnly: true}
+            - {name: context, mountPath: /home/omp/work/AGENTS.md, subPath: AGENTS.md, readOnly: true}
+            - {name: context, mountPath: /home/omp/AGENTS.md, subPath: AGENTS.md, readOnly: true}
+            - {name: context, mountPath: /home/omp/CLAUDE.md, subPath: AGENTS.md, readOnly: true}
           readinessProbe:
             exec:
-              command: ["curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:7681/"]
+              command: [bash, -ec, 'kill -0 "$(cat /tmp/sshd.pid)" && test -S "$HOME/.config/herdr/herdr.sock" && curl -fsS -o /dev/null http://127.0.0.1:7681/']
             timeoutSeconds: 3
           resources:
-            requests:
-              cpu: 100m
-              memory: 512Mi
-            limits:
-              memory: 2Gi
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {memory: 3Gi}
+        # Only the work tree is shared. No model sessions, login cookies, SSH host key or
+        # service-account token in project builds. Network policy still applies per pod.
+        - name: build
+          image: *image
+          command: [/opt/ssh/usr/sbin/sshd]
+          args:
+            - -D
+            - -e
+            - -f
+            - /dev/null
+            - -p
+            - '2223'
+            - -h
+            - /keys/host
+            - -oListenAddress=127.0.0.1
+            - -oPidFile=/tmp/build.pid
+            - -oSshdSessionPath=/opt/ssh/usr/lib/openssh/sshd-session
+            - -oSshdAuthPath=/opt/ssh/usr/lib/openssh/sshd-auth
+            - -oAuthorizedKeysFile=/keys/authorized_keys
+            - -oAllowUsers=node
+            - -oAuthenticationMethods=publickey
+            - -oDisableForwarding=yes
+            - -oPermitUserRC=no
+          env:
+            - name: LD_LIBRARY_PATH
+              value: /opt/ssh/usr/lib/x86_64-linux-gnu
+          securityContext: *security
+          volumeMounts:
+            - *ssh
+            - {name: build-keys, mountPath: /keys, subPath: server, readOnly: true}
+            - {name: build-home, mountPath: /home/node}
+            - {name: home, mountPath: /work, subPath: work}
+            - {name: build-tmp, mountPath: /tmp}
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: '2', memory: 2Gi, ephemeral-storage: 3Gi}
       volumes:
         - name: home
           persistentVolumeClaim:
@@ -103,9 +139,17 @@ spec:
         - name: context
           configMap:
             name: omp-context
-            items:
-              - key: AGENTS.md
-                path: AGENTS.md
+        - name: host
+          secret:
+            secretName: omp-ssh
+            defaultMode: 0440
         - name: tmp
-          emptyDir:
-            sizeLimit: 256Mi
+          emptyDir: {sizeLimit: 1Gi}
+        - name: ssh
+          emptyDir: {sizeLimit: 32Mi}
+        - name: build-keys
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        - name: build-home
+          emptyDir: {sizeLimit: 1Gi}
+        - name: build-tmp
+          emptyDir: {sizeLimit: 1Gi}

@@ -1,0 +1,73 @@
+# Limited Seerr (movie/TV request) gateway for OMP (see request_gateway.py). Reads SEERR_API_KEY
+# from the jellyfin-plugins Secret (jellyfin app owns it; same key Jellyfin Enhanced's Seerr
+# integration uses) -- no Secret of its own. Only this Deployment's CiliumNetworkPolicy
+# (networkpolicy.yaml) can reach it, and it itself can reach nothing but kube-dns and seerr:5055.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: request-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: request-gateway
+  template:
+    metadata:
+      labels:
+        app: request-gateway
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: request-gateway
+          image: python:3.15-slim
+          command: ["python3", "-u", "/script/request_gateway.py"]
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: SEERR_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: jellyfin-plugins
+                  key: SEERR_API_KEY
+          ports:
+            - name: http
+              containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: script
+              mountPath: /script
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: request-gateway-script

@@ -1,0 +1,61 @@
+# :8080 (the internal narrow API) only from agent/app=omp -- see agent/omp/app/networkpolicy.yaml
+# for the matching egress (owned there, not here). :4180 (the login sidecar, action.z7x.org) only
+# from the internal Gateway, same shape as agent/omp. Egress: kube-dns, the kube-apiserver (so
+# operations_api.py can call the K8s API with its own ServiceAccount token), the internal Gateway for
+# the Pocket ID issuer (OIDC discovery/token/jwks calls made by the login sidecar), and the
+# Proxmox node hnhv01 by IP (toCIDR, not toFQDNs: hostAliases in deployment.yaml pins the name,
+# the TLS cert is verified independently inside proxmox.py).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: operations
+spec:
+  endpointSelector:
+    matchLabels:
+      app: operations
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: agent
+            app: omp
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: envoy-gateway-system
+            gateway.networking.k8s.io/gateway-name: internal
+      toPorts:
+        - ports:
+            - port: "4180"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEntities:
+        - kube-apiserver
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: envoy-gateway-system
+            gateway.networking.k8s.io/gateway-name: internal
+      toPorts:
+        - ports:
+            - port: "10443"
+              protocol: TCP
+          serverNames: [id.z7x.org]
+    - toCIDR:
+        - 192.168.1.220/32
+      toPorts:
+        - ports:
+            - port: "8006"
+              protocol: TCP

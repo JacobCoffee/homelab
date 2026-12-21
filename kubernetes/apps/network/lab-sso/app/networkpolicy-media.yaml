@@ -8,12 +8,12 @@ metadata:
   name: lab-sso-ingress
   namespace: media
 spec:
-  # The agent's diagnostics adapter is not a dashboard. Only its own policy grants ingress.
+  # The agent's private adapters each have a narrower ingress policy.
   endpointSelector:
     matchExpressions:
       - key: app
         operator: NotIn
-        values: [playback-reader]
+        values: [playback-reader, request-gateway]
   ingress:
     - fromEndpoints:
         - matchLabels:

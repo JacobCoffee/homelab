@@ -1,0 +1,23 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: wow-addons
+  namespace: flux-system
+spec:
+  targetNamespace: agent
+  path: ./kubernetes/apps/agent/wow/app
+  prune: true
+  wait: true
+  interval: 1h
+  retryInterval: 1m
+  timeout: 4m
+  dependsOn:
+    - name: csi-driver-smb
+    - name: cilium
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age

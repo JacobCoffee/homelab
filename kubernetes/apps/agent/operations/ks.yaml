@@ -1,0 +1,59 @@
+# Narrow operator API for OMP: read-only status/diagnostics/storage overview on
+# operations.agent.svc.cluster.local:8080 (agent namespace, app=omp only — see app/networkpolicy.yaml),
+# and owner-confirmed mutations (restart, grow-only PVC resize, Proxmox VM start/reboot) gated by a
+# human approval page at https://action.z7x.org (Pocket ID SSO via its own oauth2-proxy sidecar).
+# No approve path is ever reachable from the CLI side; see app/operations_api.py.
+#
+# Two Flux Kustomizations because the media-namespaced RBAC (Role/RoleBinding granting this app's
+# ServiceAccount access to deployments/PVCs in media) can't live in the same build as everything
+# else here: that build's targetNamespace: agent unconditionally overwrites metadata.namespace on
+# every namespaced resource it produces (verified with `kubectl kustomize`), so an explicit
+# `namespace: media` in-line would silently become `agent`. See app/rbac.yaml for detail.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: operations-media-rbac
+  namespace: flux-system
+spec:
+  targetNamespace: media
+  path: ./kubernetes/apps/agent/operations/app/rbac-media
+  prune: true
+  wait: true
+  interval: 1h
+  retryInterval: 1m
+  timeout: 5m
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: operations
+  namespace: flux-system
+spec:
+  targetNamespace: agent
+  path: ./kubernetes/apps/agent/operations/app
+  prune: true
+  wait: true
+  interval: 1h
+  retryInterval: 1m
+  timeout: 10m
+  dependsOn:
+    - name: operations-media-rbac
+    - name: pocket-id
+    - name: envoy-gateway-config
+    - name: proxmox-csi-plugin
+    - name: cilium
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age
+  healthChecks:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: operations
+      namespace: agent

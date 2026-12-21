@@ -1,0 +1,23 @@
+apiVersion: v1
+data:
+    ssh_host_ed25519_key: ENC[AES256_GCM,data:pfj9xD4TAbBn4KIbAinf2c1HYgbR+qEoNtgSZKM9yuPrqXr9XH897bgmhTFgbo0bwktCvNlvW3QX2hntbqe0MQ9hVYgo7ZfVEn8diDdNkF5NPsBXFBYH7lQ5aagw7k4hXCWOFf07dx5/Kh5HnnV9kpQDiV546BJv6zOyY1omijjO21gTOMViXomPSR3RGcxy2sP/hrQ6qQOwLscW49/0IdEML6hCUDPzcHALELmBdIduLXfZY1i8Nur4qgoz8nUQXw7CIm1fhxp6YTtiixPtAcCwuvQuiz3mCFxCiF37HieVhJXTf578IFbYhjHJCtaXiFbzNYZNJmHJRd10vX6P6UqivQF3vKMVciUlLK7wsN0G+hBR8wYFnJOupbV/wFUnoK1Gti05pINK0ILgNCMckga5a7xDmAQrUYf2nQQoi2BR2/e9JTcjdSIdta9bWMQqxHJNGOWQIlOlJvgkedsBxHlv1vEHjPYB7Ifb3/DjzjZWv+qljy4LK2lZ2wRem32CTdbCtXPhBdkWQkT+5rGLamSWbhjLjXBJfNSbMPhUlj9M0EBtbZ892R9dxpbU+gCiBpBTO89izxyMa+WfLXNBryCZ/UaCl5za4Y7/NcO9j9FcQDZ3R5AhgfPqd3h50BAvIto/lgfibhm1G2zLelWxis7NJbL2s3h07kaAG0JHM4/4wCRUHtm2ny1qHKDZHaFIlNvE/g==,iv:79/kq+HrVkTLgUiM6SwgfUaPEIcJ/XV4hf4OiiLX8sk=,tag:IfPzW5XCFauWvdPYYbQFAA==,type:str]
+    ssh_host_ed25519_key.pub: ENC[AES256_GCM,data:rc3ZXynu45LVyz1OEm6ed/dDehggovnFfFNc+w4+hug+cvesplV2ZMf2dzm+PApIhMpdJqBXYYzUbPKdFfcTjWqGqfTg/J/cWmNA4MOD4hYEbemHuu2WwLQHgUq4VSZ5M6qURiW/jpQo29VQ66KuOB+0TeaFYHA2G/+VJA==,iv:7nsJGx9/AENXtRbTFasy/bWeT+3NbsMlnaQWicQt27w=,tag:UmPdymnB6r5U0tX3Ne3BAg==,type:str]
+kind: Secret
+metadata:
+    name: omp-ssh
+    namespace: agent
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBIeUdpZitNcmRqN3hwZHM1
+            dHVLT2RSZ0JVbklQYzNiaC82VGZwdWl6Sm04CnpNVlFiN0gwUjN5ZStBamQ1VzJG
+            YXFab05PUEVWSXQ4Y3JaK3RQYXIyK00KLS0tIFg0YkJLRHR5TkdDTm1EbG4zdDV6
+            UExOS0o0UWhRQVhKQlpJdGREV2VwNnMKZmd7GwPy3VFygU+0YqnS8wXNfbn+O15N
+            OChHBTyHQQkn1aNuy2DRm0qp58SjhuXKT3FWc7EOxS1WxoTqEeJNXQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age18f3u9f99jcwf9mul035mnwnhjpxhqwuqtskrur9nvz40aul8pehqx6egke
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-21T05:39:14Z"
+    mac: ENC[AES256_GCM,data:FOkHhipZrY1BaxUef1j9Ru5wGKhBtqrDEcu/Ncv/5xiLdx+T/fsJb2jamAjpxnx/JGWscw+OAqcsn2hKDDJBFQBCKtfpfvOROLNziOBsYDXH/SfviiC7Jm+u2b3EbgIK/W35/76q/+FuL8dCK5psIxrqX2PyU400bnWfpW/t2rA=,iv:YsoxrVg45LV7eM3LCvrP6gtvrSFsQ4Fxdm2Rx/9sIIU=,tag:hoKiSpufAsxuq8BOMph3hw==,type:str]
+    version: 3.13.3

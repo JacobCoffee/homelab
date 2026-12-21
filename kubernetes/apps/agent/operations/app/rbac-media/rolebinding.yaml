@@ -1,0 +1,40 @@
+# Built under its own Flux Kustomization (targetNamespace: media, see ../../ks.yaml), separate
+# from the rest of app/ (targetNamespace: agent) -- see the comment in ../rbac.yaml for why.
+# get/list (not resourceNames: list/watch can't be restricted by name) on deployments and PVCs,
+# patch restricted by resourceNames to exactly the allowlists in app/operations_api.py
+# (RESTART_ALLOW, RESIZE_ALLOW). No secrets, no pods, no logs, no generic verbs.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: operations-media
+  namespace: media
+rules:
+  - apiGroups: ["apps"]
+    resources: [deployments]
+    verbs: [get, list]
+  - apiGroups: ["apps"]
+    resources: [deployments]
+    verbs: [patch]
+    resourceNames:
+      [bazarr, cleanuparr, flaresolverr, lidarr, prowlarr, radarr, sonarr, tdarr, unpackerr]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [patch]
+    resourceNames: [bazarr, cleanuparr, lidarr, prowlarr, radarr, sonarr, tdarr]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: operations
+  namespace: media
+subjects:
+  - kind: ServiceAccount
+    name: operations
+    namespace: agent
+roleRef:
+  kind: Role
+  name: operations-media
+  apiGroup: rbac.authorization.k8s.io

@@ -21,6 +21,7 @@ resources:
   - ./media-config/ks.yaml
   - ./jellyfin/ks.yaml
   - ./playback-reader/ks.yaml
+  - ./request-gateway/ks.yaml
   - ./dispatcharr/ks.yaml
   - ./seerr/ks.yaml
   - ./wizarr/ks.yaml

@@ -1,0 +1,64 @@
+# Only this sidecar listens on the pod IP from outside the cluster; it fronts :8081 (the approval
+# UI) only -- :8080 (the internal API) is never proxied through it and has no OIDC of its own,
+# since it's reachable solely from agent/app=omp over the cluster network (networkpolicy.yaml).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: operations
+spec:
+  template:
+    spec:
+      containers:
+        - name: login
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+          args:
+            - --http-address=0.0.0.0:4180
+            - --upstream=http://127.0.0.1:8081/
+            - --reverse-proxy=true
+            - --trusted-proxy-ip=10.244.0.0/16
+            - --provider=oidc
+            - --oidc-issuer-url=https://id.z7x.org
+            - --client-id=operations
+            - --redirect-url=https://action.z7x.org/oauth2/callback
+            - --code-challenge-method=S256
+            - --scope=openid email profile groups
+            - --authenticated-emails-file=/etc/operations/owner
+            - --allowed-group=lab-admins
+            - --skip-provider-button=true
+            - --cookie-name=__Host-operations
+            - --cookie-secure=true
+            - --cookie-samesite=lax
+            - --cookie-expire=1h
+            - --session-cookie-minimal=true
+            - --pass-basic-auth=false
+            - --pass-user-headers=false
+            - --request-logging=false
+          envFrom:
+            - secretRef:
+                name: operations-oidc
+          ports:
+            - name: login
+              containerPort: 4180
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: login
+          volumeMounts:
+            - name: owner
+              mountPath: /etc/operations
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: owner
+          configMap:
+            name: operations-owner

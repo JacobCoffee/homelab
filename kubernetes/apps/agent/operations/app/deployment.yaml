@@ -1,0 +1,84 @@
+# operations_api.py only; login.yaml patches in the oauth2-proxy sidecar. hostAliases pins hnhv01 for
+# proxmox.py's Proxmox API calls (networkpolicy.yaml allows the matching egress by IP, not FQDN,
+# since Cilium's toFQDNs doesn't apply to a static /etc/hosts entry).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: operations
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: operations
+  template:
+    metadata:
+      labels:
+        app: operations
+    spec:
+      serviceAccountName: operations
+      automountServiceAccountToken: true
+      hostAliases:
+        - ip: 192.168.1.220
+          hostnames: [hnhv01.internal.z7x.org]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: operator
+          image: python:3.15-slim
+          command: ["python3", "-u", "/opt/operations-scripts/operations_api.py"]
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          ports:
+            - name: api
+              containerPort: 8080
+            - name: approve
+              containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: api
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: api
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /opt/operations-scripts
+              readOnly: true
+            - name: pve
+              mountPath: /etc/pve
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: scripts
+          configMap:
+            name: operations-scripts
+            defaultMode: 0555
+        - name: pve
+          secret:
+            secretName: operations-pve
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi

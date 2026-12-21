@@ -1,0 +1,47 @@
+# Cilium socket LB does not translate kernel-forwarded tailnet packets. Resolve the
+# dedicated headless name instead; the proxy follows the pod IP after rescheduling.
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyClass
+metadata:
+  name: omp-ssh
+spec:
+  statefulSet:
+    pod:
+      tailscaleContainer:
+        env:
+          # Unset the operator's default IP target; containerboot allows only one backend.
+          - name: TS_DEST_IP
+          - name: TS_EXPERIMENTAL_DEST_DNS_NAME
+            value: omp-backend.agent.svc.cluster.local
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: omp-backend
+spec:
+  clusterIP: None
+  selector:
+    app: omp
+  ports:
+    - name: ssh
+      port: 22
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: omp-ssh
+  labels:
+    tailscale.com/proxy-class: omp-ssh
+  annotations:
+    tailscale.com/hostname: omp
+    tailscale.com/tags: tag:cabotage
+spec:
+  type: LoadBalancer
+  allocateLoadBalancerNodePorts: false
+  loadBalancerClass: tailscale
+  selector:
+    app: omp
+  ports:
+    - name: ssh
+      port: 22
+      targetPort: 22

@@ -1,0 +1,23 @@
+# Cabotage's operator defaults to denying egress to non-tenant services.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: omp-ssh
+  namespace: tailscale
+spec:
+  podSelector:
+    matchLabels:
+      tailscale.com/managed: 'true'
+      tailscale.com/parent-resource-type: svc
+      tailscale.com/parent-resource-ns: agent
+      tailscale.com/parent-resource: omp-ssh
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: agent
+          podSelector:
+            matchLabels: {app: omp}
+      ports:
+        - {protocol: TCP, port: 22}

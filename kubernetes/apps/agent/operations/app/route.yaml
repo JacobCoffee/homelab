@@ -1,0 +1,41 @@
+# operations.agent.svc.cluster.local:8080 is the internal API (agent/app=omp only, no route of
+# its own). :4180 is the login sidecar, routed here as the owner-only approval UI.
+apiVersion: v1
+kind: Service
+metadata:
+  name: operations
+spec:
+  selector:
+    app: operations
+  ports:
+    - name: api
+      port: 8080
+      targetPort: api
+    - name: login
+      port: 4180
+      targetPort: 4180
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: operations
+spec:
+  parentRefs:
+    - name: internal
+      namespace: network
+      sectionName: https
+  hostnames: [action.z7x.org]
+  rules:
+    - filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Content-Security-Policy
+                value: "frame-ancestors 'none'; base-uri 'none'"
+              - name: Cache-Control
+                value: no-store
+              - name: Referrer-Policy
+                value: no-referrer
+      backendRefs:
+        - name: operations
+          port: 4180

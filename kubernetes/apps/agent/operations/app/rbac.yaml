@@ -1,0 +1,34 @@
+# Cluster-scoped/agent-scoped RBAC only. The media-namespaced Role/RoleBinding live in
+# rbac-media/ under their own Flux Kustomization (see ks.yaml): this app's kustomization.yaml sets
+# `namespace: agent` (and Flux's targetNamespace does too), and Kustomize's namespace transformer
+# unconditionally overwrites metadata.namespace -- even an explicit `namespace: media` on a
+# resource here would silently become `agent`, verified with `kubectl kustomize`. A separate
+# Kustomization with targetNamespace: media is the only way to land namespaced RBAC in a
+# different namespace than the rest of this app.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: operations
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: operations-storageclasses
+rules:
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get]
+    resourceNames: [proxmox-vmdata]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: operations-storageclasses
+subjects:
+  - kind: ServiceAccount
+    name: operations
+    namespace: agent
+roleRef:
+  kind: ClusterRole
+  name: operations-storageclasses
+  apiGroup: rbac.authorization.k8s.io

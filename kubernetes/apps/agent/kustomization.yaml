@@ -3,3 +3,6 @@ kind: Kustomization
 resources:
   - ./namespace.yaml
   - ./omp/ks.yaml
+  - ./omp/proxy-egress.yaml
+  - ./operations/ks.yaml
+  - ./wow/ks.yaml

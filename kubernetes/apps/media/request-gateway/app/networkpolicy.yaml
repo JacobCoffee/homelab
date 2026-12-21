@@ -1,0 +1,43 @@
+# Only OMP (agent namespace, app: omp) can reach GET /search and POST /request; kubelet probes
+# come from the node (entity host). Excluded from network/lab-sso's media-wide lab-sso-ingress
+# policy, since that policy is for apps sitting behind the SSO gateway -- this one has no route of
+# its own.
+# Egress is locked to kube-dns (to resolve seerr's Service name) and seerr:5055 itself; nothing
+# else, so a compromised pod can't reach anything but the one upstream it's meant to call, and only
+# with the one (non-admin-UI) API it's built to use.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: request-gateway
+  namespace: media
+spec:
+  endpointSelector:
+    matchLabels:
+      app: request-gateway
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: agent
+            app: omp
+    - fromEntities:
+        - host
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            app.kubernetes.io/name: seerr
+      toPorts:
+        - ports:
+            - port: "5055"
+              protocol: TCP
