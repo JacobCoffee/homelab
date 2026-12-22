@@ -75,7 +75,7 @@ spec:
             - name: build
               mountPath: /build
         - name: build-subtitles
-          image: mcr.microsoft.com/dotnet/sdk:10.0.103
+          image: mcr.microsoft.com/dotnet/sdk:10.0.405
           workingDir: /build
           command: ["sh", "-ec"]
           args:
