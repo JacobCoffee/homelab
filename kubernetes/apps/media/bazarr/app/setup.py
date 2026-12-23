@@ -26,8 +26,9 @@ idempotently.
    Bazarr 1.6.2; its only migration for this lives in a startup-only compat pass that never touches
    profiles created later through the API).
 4. Include standalone movie sources: Subvault is episode-only, and embedded subtitles cannot
-   help files with no subtitle tracks. Jellyfin reserves its consumer key for manual requests.
-5. Scoring and sync, from TRaSH's Bazarr-suggested-scoring: minimum score 90 (series) / 80 (movies),
+   help files with no subtitle tracks. Only backfill.py and Jellyfin use the shared consumer key.
+5. Scoring and sync: minimum score 85 (series) / 80 (movies). This accepts English episode
+   matches with the correct series, year, season and episode but no release metadata (86).
    ffsubsync (subsync.use_subsync) on with a sync-score threshold of 96 (series) / 86 (movies) so
    Bazarr re-times slightly-off subs instead of just accepting them. Upgrading previously-downloaded
    subtitles and the default 6-hour wanted-search cadence are Bazarr defaults already and are only
@@ -49,10 +50,11 @@ CONFIG_YAML = os.environ.get("BAZARR_CONFIG_YAML", "/bazarr-config/config/config
 
 SONARR_HOST, SONARR_PORT = f"sonarr.{SVC}", 8989
 RADARR_HOST, RADARR_PORT = f"radarr.{SVC}", 7878
-SONARR_API_KEY = os.environ["SONARR_API_KEY"]
-RADARR_API_KEY = os.environ["RADARR_API_KEY"]
 
-FREE_PROVIDERS = ["subvault", "embeddedsubtitles", "animetosho", "yifysubtitles", "subtitlecat", "bsplayer"]
+FREE_PROVIDERS = [
+    "subvault", "embeddedsubtitles", "animetosho", "yifysubtitles", "subtitlecat", "bsplayer",
+    "soustitreseu", "tvsubtitles",
+]
 
 PROFILE_ID = 1
 PROFILE_NAME = "English"
@@ -141,7 +143,7 @@ def ensure_settings(desired: dict, label: str) -> bool:
     form, changed = {}, []
     for (section, field), value in desired.items():
         current_value = current[section][field]
-        same = (sorted(current_value) == sorted(value) if isinstance(value, list)
+        same = (sorted(current_value or []) == sorted(value) if isinstance(value, list)
                 else current_value == value)
         if not same:
             form[f"settings-{section}-{field}"] = form_value(value)
@@ -220,12 +222,14 @@ def apply_profile_to_existing() -> None:
 
 
 def ensure_providers() -> None:
-    ensure_settings({("general", "enabled_providers"): FREE_PROVIDERS}, "providers")
+    # Preserve any account-backed providers configured in the UI.
+    enabled = current_settings()["general"]["enabled_providers"] or []
+    ensure_settings({("general", "enabled_providers"): sorted(set(enabled) | set(FREE_PROVIDERS))}, "providers")
 
 
 def ensure_scoring() -> None:
     ensure_settings({
-        ("general", "minimum_score"): 90,
+        ("general", "minimum_score"): 85,
         ("general", "minimum_score_movie"): 80,
         ("general", "upgrade_subs"): True,
         ("general", "days_to_upgrade_subs"): 7,
@@ -244,8 +248,8 @@ def ensure_scoring() -> None:
 
 def main() -> int:
     wait_for_bazarr()
-    ensure_arr("Sonarr", SONARR_HOST, SONARR_PORT, SONARR_API_KEY)
-    ensure_arr("Radarr", RADARR_HOST, RADARR_PORT, RADARR_API_KEY)
+    ensure_arr("Sonarr", SONARR_HOST, SONARR_PORT, os.environ["SONARR_API_KEY"])
+    ensure_arr("Radarr", RADARR_HOST, RADARR_PORT, os.environ["RADARR_API_KEY"])
     ensure_language_enabled()
     ensure_language_profile()
     ensure_default_profile()

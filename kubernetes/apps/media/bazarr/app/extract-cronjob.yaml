@@ -1,0 +1,77 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: bazarr-english-extract
+  namespace: media
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 240
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: bazarr
+                  topologyKey: kubernetes.io/hostname
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: extract
+              image: python:3.15-slim
+              command: ["python3", "-Bu", "/script/extract.py"]
+              env:
+                - name: JELLYFIN_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: jellyfin-sso
+                      key: JELLYFIN_API_KEY
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+              volumeMounts:
+                - name: script
+                  mountPath: /script
+                  readOnly: true
+                - name: bazarr-config
+                  mountPath: /bazarr-config/config/config.yaml
+                  subPath: config/config.yaml
+                  readOnly: true
+                - name: media
+                  mountPath: /media
+                  readOnly: true
+          volumes:
+            - name: script
+              configMap:
+                name: bazarr-extract-script
+            - name: bazarr-config
+              persistentVolumeClaim:
+                claimName: bazarr
+                readOnly: true
+            - name: media
+              persistentVolumeClaim:
+                claimName: media
+                readOnly: true

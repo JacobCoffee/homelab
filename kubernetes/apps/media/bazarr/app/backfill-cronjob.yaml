@@ -1,0 +1,71 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: bazarr-english-backfill
+  namespace: media
+spec:
+  schedule: "17 2 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 1800
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # Never retry a run that may already have spent part of today's quota.
+      backoffLimit: 0
+      activeDeadlineSeconds: 1200
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: bazarr
+                  topologyKey: kubernetes.io/hostname
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backfill
+              image: python:3.15-slim
+              command: ["python3", "-Bu", "/script/backfill.py"]
+              env:
+                - name: OPENSUBTITLES_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: jellyfin-plugins
+                      key: OPENSUBTITLES_API_KEY
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+              volumeMounts:
+                - name: script
+                  mountPath: /script
+                  readOnly: true
+                - name: bazarr-config
+                  mountPath: /bazarr-config/config/config.yaml
+                  subPath: config/config.yaml
+                  readOnly: true
+          volumes:
+            - name: script
+              configMap:
+                name: bazarr-backfill-script
+            - name: bazarr-config
+              persistentVolumeClaim:
+                claimName: bazarr
+                readOnly: true

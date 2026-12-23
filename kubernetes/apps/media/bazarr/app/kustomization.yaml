@@ -4,7 +4,17 @@ namespace: media
 resources:
   - ./helmrelease.yaml
   - ./setup-job.yaml
+  - ./backfill-cronjob.yaml
+  - ./extract-cronjob.yaml
 configMapGenerator:
+  - name: bazarr-extract-script
+    files:
+      - ./extract.py
+      - ./setup.py
+  - name: bazarr-backfill-script
+    files:
+      - ./backfill.py
+      - ./setup.py
   - name: bazarr-setup-script
     files:
       - ./setup.py
