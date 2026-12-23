@@ -23,6 +23,7 @@ spec:
   values:
     controllers:
       homepage:
+        strategy: RollingUpdate
         serviceAccount:
           identifier: homepage
         containers:
@@ -50,6 +51,7 @@ spec:
                       - name: Host
                         value: start.z7x.org
                   periodSeconds: 15
+                  timeoutSeconds: 5
               readiness: *probe
             securityContext:
               allowPrivilegeEscalation: false
@@ -57,12 +59,21 @@ spec:
                 drop: [ALL]
             resources:
               requests:
-                cpu: 10m
+                cpu: 100m
                 memory: 128Mi
               limits:
                 memory: 384Mi
         pod:
           automountServiceAccountToken: true
+          # Keep the dashboard usable when several viewers saturate the GPU worker.
+          affinity:
+            podAntiAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: jellyfin
+                  namespaces: [media]
+                  topologyKey: kubernetes.io/hostname
           # Every URL in the config is fully qualified. With the default ndots:5, each of the ~30
           # concurrent checks first walks the search list (one entry goes out to AdGuard), and
           # bursts of those time out as EAI_AGAIN; ndots:1 looks the name up as written first.

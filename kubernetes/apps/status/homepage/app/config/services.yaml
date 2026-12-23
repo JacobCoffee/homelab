@@ -36,6 +36,26 @@
           url: http://seerr.media.svc.cluster.local:5055
           key: "{{HOMEPAGE_VAR_SEERR_KEY}}"
           fields: [pending, approved, available]
+    - Movie Collections:
+        href: https://collections.z7x.org
+        icon: mdi-movie-open-multiple
+        description: Browse franchises and request missing movies
+        namespace: media
+        app: collections
+    - Music Requests:
+        href: https://music.z7x.org
+        siteMonitor: http://melodarr.media.svc.cluster.local:4180/ready
+        icon: mdi-music-note-plus
+        description: Find artists and request albums
+        namespace: media
+        app: melodarr
+    - Patch Cinema:
+        href: https://discord.com/activities/1585017970571354174
+        icon: discord.svg
+        description: Watch together in a Discord voice channel
+        namespace: media
+        app: cinema-player
+        podSelector: app=cinema-player
     - Wizarr:
         href: https://invite.z7x.org
         siteMonitor: http://wizarr.media.svc.cluster.local:5690/health
@@ -210,6 +230,13 @@
         podSelector: app=theme-catalog
 
 - Platform:
+    - Homelab OMP:
+        href: https://omp.z7x.org
+        icon: mdi-console
+        description: Lab assistant and terminal
+        namespace: agent
+        app: omp
+        podSelector: app=omp
     - Grafana:
         href: https://grafana.z7x.org
         siteMonitor: https://grafana.z7x.org

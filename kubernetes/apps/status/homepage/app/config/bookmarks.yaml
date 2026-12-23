@@ -2,6 +2,15 @@
     - Homelab repo:
         - icon: github.svg
           href: https://github.com/JacobCoffee/homelab
+    - Active firewall:
+        - icon: opnsense.svg
+          href: https://10.10.10.1
+    - DNS 1:
+        - icon: adguard-home.svg
+          href: http://10.10.10.54
+    - DNS 2:
+        - icon: adguard-home.svg
+          href: http://10.10.10.55
     - Tailscale:
         - icon: tailscale.svg
           href: https://login.tailscale.com/admin/machines
