@@ -38,7 +38,7 @@
           fields: [pending, approved, available]
     - Movie Collections:
         href: https://collections.z7x.org
-        icon: mdi-movie-open-multiple
+        icon: mdi-filmstrip-box-multiple
         description: Browse franchises and request missing movies
         namespace: media
         app: collections
