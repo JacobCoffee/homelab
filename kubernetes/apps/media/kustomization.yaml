@@ -9,6 +9,7 @@ resources:
   - ./sonarr/ks.yaml
   - ./radarr/ks.yaml
   - ./lidarr/ks.yaml
+  - ./melodarr/ks.yaml
   - ./prowlarr/ks.yaml
   - ./bazarr/ks.yaml
   - ./bindery/ks.yaml
@@ -24,6 +25,7 @@ resources:
   - ./request-gateway/ks.yaml
   - ./dispatcharr/ks.yaml
   - ./seerr/ks.yaml
+  - ./collections/ks.yaml
   - ./wizarr/ks.yaml
   - ./jellyball/ks.yaml
   - ./tracearr/ks.yaml

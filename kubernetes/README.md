@@ -391,6 +391,14 @@ HelmRelease here.
   with Jellyfin on `requests.z7x.org` so Seerr has an owner. Until then the Job skips with a
   message, and you re-run it afterwards (`kubectl -n media delete job seerr-setup && flux
   reconcile ks seerr`).
+- **Movie Collections (`collections.z7x.org`):** On the lab network or tailnet, sign in with
+  a `lab-admins` passkey. Search TMDB collections, filter by genre or library status, or
+  browse by the popularity of each collection’s most popular movie. The catalogue fills
+  in gradually; opening a collection refreshes its availability from Seerr.
+  **Request missing** submits the listed missing movies to Seerr in one click. It skips
+  existing, pending and blocked titles. Search `MCU` for the Marvel Cinematic Universe
+  across franchises in release order (released films tagged MCU, at least 90 minutes).
+  Individual series like Iron Man remain available separately.
 - **Wizarr (`invite.z7x.org`):** invite links for Jellyfin and Audiobookshelf. Create one on the
   admin page (internal gateway, Pocket ID; Wizarr's own login is off, `DISABLE_BUILTIN_AUTH`) and
   paste it into Discord or a text: `/j/<code>`, `/join` and the onboarding wizard are open on both
@@ -466,11 +474,22 @@ HelmRelease here.
   renaming is on (Artist/Album (Year)/Track).
 - **Subtitles (`apps/media/bazarr`):** the `bazarr-setup` Job (`app/setup.py`) connects Sonarr and
   Radarr and creates one "English" language profile. It is the default and is applied to
-  everything already in the library. Scoring follows TRaSH's suggestions (minimum 90 for episodes,
-  80 for movies), with ffsubsync timing correction on. YIFY Subtitles, SubtitleCat and BSPlayer
-  cover movies without embedded tracks. Subvault, Embedded Subtitles and Anime Tosho remain
-  enabled. The Job mounts Bazarr's PVC read-only to read its API key, so it runs on
-  Bazarr's node.
+  everything already in the library. The minimum score is 85 for episodes and 80 for movies,
+  with ffsubsync timing correction on. YIFY Subtitles, SubtitleCat and BSPlayer
+  cover movies without embedded tracks. Bazarr also searches Subvault, Embedded Subtitles,
+  Anime Tosho, Sous-Titres.eu and TVsubtitles. These searches run every six hours without
+  using OpenSubtitles credits. Setup preserves extra providers added in the Bazarr UI.
+  Every five minutes `bazarr-english-extract` checks for movies and episodes with
+  embedded English text but no separate English subtitles. When nobody is playing
+  video, it asks Bazarr to extract one track beside the video. It skips paused
+  titles, forced-only tracks and bitmap subtitles. The next idle run refreshes
+  Jellyfin for completed files. Choose **English – External** for fast playback.
+  At 02:17 UTC, `bazarr-english-backfill`
+  checks up to 20 remaining entries in **Wanted** for English subtitles on OpenSubtitles.
+  It matches by IMDb ID and, for shows, season and episode. It skips forced-only
+  and machine-translated tracks. It makes at most four download attempts per run,
+  stopping when the provider reports one or fewer left so you can still request
+  subtitles in Jellyfin. Both jobs read Bazarr's API key on Bazarr's node.
 - **Cleanup (`apps/media/cleanuparr`):** the `cleanuparr-setup` Job (`app/setup.py`) connects
   Sonarr/Radarr/Lidarr, qBittorrent and SABnzbd. **Queue Cleaner:** 3 strikes for failed imports,
   errors, stalls, slow downloads or stuck metadata; then the download is removed, blocklisted and

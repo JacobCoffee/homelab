@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Movie collections · Patch Cinema</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/browser.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <a class="brand" href="/">
+        <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+          <path fill="#ff9c54" d="M3 8 19 3l2 4L5 13z"/><path fill="#64e5cd" d="M5 15 27 6l2 5-22 9z"/>
+          <path fill="currentColor" d="M8 16h24v13q0 3-3 3H11q-3 0-3-3z"/><path fill="#13182d" d="M18 19.5 25 24l-7 4.5z"/>
+        </svg>Patch Cinema
+      </a>
+      <nav aria-label="Media services">
+        <a href="https://requests.z7x.org">Seerr</a>
+        <a href="https://media.z7x.org">Jellyfin</a>
+        <a id="logout" href="/oauth2/logout">Sign out</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="heading">
+      <h1>Movie collections</h1>
+      <form role="search" id="search">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input id="q" type="search" aria-label="Search collections" placeholder="Search collections" maxlength="100" autocomplete="off">
+      </form>
+    </div>
+    <div class="filters">
+      <div id="status" role="group" aria-label="Library status">
+        <button data-state="all" aria-pressed="true">All</button>
+        <button data-state="unowned" aria-pressed="false">Not in library</button>
+        <button data-state="partial" aria-pressed="false">Incomplete</button>
+        <button data-state="complete" aria-pressed="false">Complete</button>
+      </div>
+      <div class="sorting">
+        <select id="genre" aria-label="Genre"><option value="0">All genres</option></select>
+        <select id="sort" aria-label="Sort by">
+          <option value="popular">Most popular</option>
+          <option value="title">Title A–Z</option>
+          <option value="size">Most movies</option>
+          <option value="completion">Most complete</option>
+        </select>
+      </div>
+    </div>
+    <div class="count"><span id="result" role="status">Loading collections…</span><button id="clear" hidden>Clear filters</button></div>
+    <div id="shelf" aria-busy="true"></div>
+    <section id="notice" hidden><p id="message"></p><button id="retry">Try again</button></section>
+    <nav id="pages" aria-label="Results pages" hidden>
+      <button id="back">Previous</button><span id="page"></span><button id="next">Next</button>
+    </nav>
+  </main>
+  <footer class="wrap">
+    <span id="index"></span>
+    <span>This product uses the <a href="https://www.themoviedb.org/">TMDB</a> API but is not endorsed or certified by TMDB.</span>
+  </footer>
+  <dialog aria-labelledby="name" id="detail">
+    <button id="close" aria-label="Close collection" autofocus>
+      <svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16"/></svg>
+    </button>
+    <div id="art"></div>
+    <div class="detail-body">
+      <h2 id="name"></h2>
+      <p id="meta"></p>
+      <p id="overview"></p>
+      <div class="actions"><button id="request" hidden></button><a id="seerr">Open in Seerr</a></div>
+      <p id="feedback" role="status"></p>
+      <ol id="movies"></ol>
+    </div>
+  </dialog>
+  <p role="status" id="toast" hidden></p>
+</body>
+</html>

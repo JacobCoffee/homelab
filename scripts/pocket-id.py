@@ -63,6 +63,8 @@ SOPS = {
         {"OIDC_CLIENT_SECRET": "vault_pocket_id_bindery_secret"},
     "kubernetes/apps/media/tracearr/app/secret.sops.yaml":
         {"OIDC_CLIENT_SECRET": "vault_pocket_id_tracearr_secret"},
+    "kubernetes/apps/media/melodarr/app/secret.sops.yaml":
+        {"OAUTH2_PROXY_CLIENT_SECRET": "vault_pocket_id_melodarr_secret"},
     "kubernetes/apps/agent/omp/app/secret.sops.yaml":
         {"OAUTH2_PROXY_CLIENT_SECRET": "vault_pocket_id_omp_secret"},
     "kubernetes/apps/agent/operations/app/secret.sops.yaml":
@@ -78,12 +80,12 @@ IMAGES = {
 }
 ADMINS = "lab-admins"
 # What a friend can open (each client below lists the groups it lets in):
-#   media    Jellyfin (every library) and the Seerr tile; Seerr itself signs in with Jellyfin
+#   media    Jellyfin (every library), the Seerr tile and Music Requests
 #   media-video  Only the four video libraries, instead of media (folder grants are additive)
 #   live-tv  Live TV in Jellyfin, on top of either media group
 #   books    Bindery (as a requester) and Audiobookshelf
 FRIEND_GROUPS = {
-    "media": "Movies & TV",
+    "media": "Movies, TV & music",
     "media-video": "Video libraries only",
     "live-tv": "Live TV",
     "books": "Books",
@@ -162,6 +164,13 @@ CLIENTS: dict[str, dict] = {
         "launchURL": "https://requests.z7x.org",
         "groups": [ADMINS, "media", "media-video"],
         "secret": False,
+    },
+    "melodarr": {
+        "name": "Music Requests",
+        "callbackURLs": ["https://music.z7x.org/oauth2/callback"],
+        "launchURL": "https://music.z7x.org",
+        "pkceEnabled": True,
+        "groups": [ADMINS, "media"],
     },
     # Audiobookshelf serves under /audiobookshelf; /mobile-redirect is for its apps' SSO. Its
     # setup.py links a login to the account with the same username and creates one otherwise.

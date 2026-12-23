@@ -1,0 +1,79 @@
+# Rebuildable TMDB index, not user data. Requests live in Seerr.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: collections-cache
+spec:
+  storageClassName: proxmox-vmdata
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: collections
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: collections
+  template:
+    metadata:
+      labels:
+        app: collections
+        app.kubernetes.io/name: collections
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: collections
+          image: docker.io/library/node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+          command: [node, /script/server.cjs]
+          env:
+            - name: SEERR_API_KEY
+              valueFrom:
+                secretKeyRef: { name: jellyfin-plugins, key: SEERR_API_KEY }
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              memory: 384Mi
+          volumeMounts:
+            - name: script
+              mountPath: /script
+              readOnly: true
+            - name: cache
+              mountPath: /cache
+      volumes:
+        - name: script
+          configMap:
+            name: collections-app
+        - name: cache
+          persistentVolumeClaim:
+            claimName: collections-cache
