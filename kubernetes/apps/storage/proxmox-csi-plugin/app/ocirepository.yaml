@@ -7,7 +7,7 @@ spec:
   interval: 1h
   url: oci://ghcr.io/sergelogvinov/charts/proxmox-csi-plugin
   ref:
-    tag: "0.5.18"
+    tag: "0.5.19"
   layerSelector:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
