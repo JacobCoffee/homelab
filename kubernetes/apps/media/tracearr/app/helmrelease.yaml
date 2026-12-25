@@ -311,7 +311,7 @@ spec:
           app:
             image:
               repository: redis
-              tag: "8.6.10-alpine3.23"
+              tag: "8.12.2-alpine3.23"
             args:
               - redis-server
               - --appendonly
