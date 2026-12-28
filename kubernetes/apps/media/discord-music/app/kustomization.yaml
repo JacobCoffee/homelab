@@ -12,6 +12,7 @@ configMapGenerator:
   - name: discord-music-script
     files:
       - ./start.cjs
+      - ./voice.cjs
       - ./watch.js
       - ./weekend.cjs
       - ./weekend-polls.cjs

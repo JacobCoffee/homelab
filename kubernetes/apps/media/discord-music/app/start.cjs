@@ -136,6 +136,9 @@ function guardPlayback() {
     };
 
     const transitions = load('./utils/softTransitions');
+    transitions.createSoftTransitionStream = require('./voice.cjs').voiceOutput(
+        transitions.createSoftTransitionStream, load('@discordjs/opus'), load('discord-voip').StreamType,
+    );
     const start = transitions.startInitialPlayback;
     transitions.startInitialPlayback = async (queue, track) => {
         const { voiceConnection, audioPlayer } = queue.dispatcher;
@@ -190,6 +193,7 @@ login().then(session => {
             `${device}, Token="${session.AccessToken}"`, session.User.Id);
         const load = require('node:module').createRequire('/elite-music/index.js');
         const player = load('discord-player').useMainPlayer();
+        player.events.on('willPlayTrack', require('./voice.cjs').prepareVoice);
         global.client.commands.get('audiobook').configure(global.client, player);
         require('./status.cjs').configure(global.client, player, load('discord.js'), updateInvites);
         require('./weekend.cjs').configure(global.client, global.client.commands.get('watch'), global.client.commands.get('request'));
