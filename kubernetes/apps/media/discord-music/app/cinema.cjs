@@ -26,6 +26,9 @@ const id = () => randomBytes(16).toString('hex');
 const snowflake = value => typeof value === 'string' && /^\d{1,20}$/.test(value);
 const clientId = '1585017970571354174';
 const clientSecret = process.env.DISCORD_CLIENT_SECRET;
+// Change this when a deployed Activity can no longer use the media routes.
+// An already open iframe must reload once, not keep retrying obsolete URLs.
+const playbackProtocol = 'single-playlist';
 const emptyGrace = 30000;
 const resumeWindow = 6 * 60 * 60 * 1000;
 const active = viewer => viewer.playSessionId && Date.now() - viewer.seen < emptyGrace;
@@ -389,7 +392,7 @@ function snapshot() {
             poll: room.poll && { ...room.poll, votes: [...room.poll.votes] }, upNext: room.upNext, voted: room.voted,
             episodes: room.episodes ?? null, reloadId: room.reloadId ?? null, reporting: room.reporting, hostKey, viewers });
     }
-    return { version: 1, savedAt: Date.now(), rooms: list, youtube: youtube.snapshot() };
+    return { version: 1, playbackProtocol, savedAt: Date.now(), rooms: list, youtube: youtube.snapshot() };
 }
 
 // Rebuilds the room map from the last snapshot. The anchor is reset to "now" so a
@@ -419,6 +422,10 @@ function restoreRooms() {
             poll: entry.poll && { ...entry.poll, votes: new Map(entry.poll.votes) },
             upNext: entry.upNext, voted: entry.voted,
         };
+        if (entry.hostKey && saved.playbackProtocol !== playbackProtocol) {
+            room.reloadId = id();
+            room.reloadUntil = now + 120000;
+        }
         for (const saved of entry.viewers ?? []) {
             if (typeof saved.key !== 'string' || typeof saved.instanceId !== 'string' || typeof saved.deviceId !== 'string') continue;
             const viewer = { key: saved.key, ticket: saved.ticket, instanceId: saved.instanceId, deviceId: saved.deviceId,
