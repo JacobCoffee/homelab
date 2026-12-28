@@ -2,7 +2,7 @@ import { DiscordSDK } from '@discord/embedded-app-sdk';
 import Hls from 'hls.js';
 import { playWebM, supportsWebM } from './webm.js';
 import { createAudience } from './audience.js';
-import { createStreaming } from './streaming.js';
+import { createStreaming, supportedCodecs } from './streaming.js';
 import { createPreferences } from './preferences.js';
 import { createParty } from './party.js';
 import { createEpisodes } from './episodes.js';
@@ -180,6 +180,7 @@ async function getState() {
         (!el.video.paused || state?.paused);
     const query = new URLSearchParams();
     if (playing) query.set('playing', '1');
+    query.set('codecs', [...codecs].join(','));
     if (activeSessionId && state?.authenticated) {
         const s = streaming.sample();
         const fields = [appliedRevision, Number(s.buffering), s.buffer, s.position, s.height, s.dropped];
@@ -469,6 +470,8 @@ function requestUnlink() {
 // ---------- HLS playback ----------
 
 let hls = null;
+const codecs = supportedCodecs(el.video, Hls.isSupported());
+let retryCodec = null;
 let activeSessionId = null;
 let sourceGeneration = 0;
 let stopWebM;
@@ -490,7 +493,7 @@ function ensureSource(playSessionId) {
         });
         return;
     }
-    const src = `/api/video/${playSessionId}/master.m3u8`;
+    const src = `/api/video/${playSessionId}/main.m3u8`;
     if (Hls.isSupported()) {
         hls = new Hls({ lowLatencyMode: false, startPosition: state.position, backBufferLength: 30 });
         hls.on(Hls.Events.ERROR, (_event, data) => {
@@ -548,6 +551,17 @@ function describePlayError(error) {
 function offerCompatibility(reason) {
     el.buffering.hidden = true;
     el.autoplayBlock.hidden = true;
+    // Some Discord builds advertise HEVC but fail at decoder initialization.
+    // Ask for H.264 once, before falling back to software WebM.
+    if (!compatible && state?.delivery?.copyVideo && state.delivery.videoCodec?.startsWith('hevc')) {
+        if (retryCodec === activeSessionId) return;
+        if (codecs.delete(state.delivery.videoCodec)) {
+            retryCodec = activeSessionId;
+            teardownSource();
+            pollState();
+            return;
+        }
+    }
     if (!compatible && supportsWebM()) {
         toast('Switching this device to compatibility mode.');
         setCompatibility(true);
@@ -1628,9 +1642,9 @@ function openPanel(panel) {
 function context(name) {
     return {
         el, panel: document.getElementById(`${name}-panel`), overlay: document.getElementById(`${name}-overlay`),
-        storage, getState: () => state, getHls: () => hls, isCompatible: () => compatible,
+        storage, getState: () => state, isCompatible: () => compatible,
         acceptHost: () => reclaimHost(true), openPanel, request: featureRequest,
-        sendControl, toast, seekTo, changeTracks, pollState, retryPlayback, formatTime,
+        sendControl, toast, seekTo, changeTracks, pollState, formatTime,
     };
 }
 
