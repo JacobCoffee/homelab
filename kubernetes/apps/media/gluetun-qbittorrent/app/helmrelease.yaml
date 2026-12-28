@@ -199,11 +199,8 @@ spec:
           #   leaves through the tunnel, which is how MAM learns the IP. The session
           #   (MAM_SEEDBOX_ID, "allow dynamic seedbox") comes from scripts/media-secrets.py as a
           #   mounted file; the cookie MAM may rotate is kept on the config PVC.
-          # - Seeding limits: every private torrent in "books" seeds 7 days with no ratio limit
-          #   (MAM counts under 72h as a hit and run). Bindery sets this per torrent when it
-          #   grabs, but it computes the hash from the .torrent and can call before qBittorrent
-          #   has added it, which qBittorrent ignores; the torrent then stops after the global
-          #   10 minutes. Same 7 days as MAM_SEED_MINUTES in bindery/app/setup.py.
+          # - Keep private books seeding for upload and bonus credit. Bindery can attempt to
+          #   set limits before the torrent exists, leaving the public 10-minute limit in force.
           #   qBittorrent's localhost needs a login, so this goes through the pod IP, which is
           #   inside the web UI's whitelisted subnet.
           mam-upkeep:
@@ -222,7 +219,6 @@ spec:
 
                 QBT = "http://" + os.environ["POD_IP"] + ":8080/api/v2"
                 MAM = "https://t.myanonamouse.net/json/dynamicSeedbox.php"
-                SEED_MINUTES = 7 * 24 * 60
                 STATE = "/config/mam"
 
                 def fetch(url, headers=None, data=None, timeout=30):
@@ -243,11 +239,12 @@ spec:
                 def enforce_limits():
                     torrents = json.loads(fetch(QBT + "/torrents/info?category=books")[0])
                     short = [t["hash"] for t in torrents if t.get("private")
-                             and (t["ratio_limit"] != -1 or t["seeding_time_limit"] != SEED_MINUTES)]
+                             and (t["ratio_limit"] != -1 or t["seeding_time_limit"] != -1
+                                  or t["inactive_seeding_time_limit"] != -1)]
                     if short:
                         fetch(QBT + "/torrents/setShareLimits", data=urllib.parse.urlencode({
-                            "hashes": "|".join(short), "ratioLimit": -1, "seedingTimeLimit": SEED_MINUTES,
-                            "inactiveSeedingTimeLimit": -2, "shareLimitAction": "Default"}).encode())
+                            "hashes": "|".join(short), "ratioLimit": -1, "seedingTimeLimit": -1,
+                            "inactiveSeedingTimeLimit": -1, "shareLimitAction": "Default"}).encode())
                         print(f"seeding limits set on {len(short)} torrent(s)")
 
                 def register(ip):

@@ -652,7 +652,7 @@ HelmRelease here.
   sitting past their share limit after 24 h are removed too, as a backstop to the arrs' own
   Remove Completed. It tags rather than recategorizes, because a category change would make
   qBittorrent move the files. Both rules touch public torrents only: private-tracker ones
-  (MyAnonamouse) are removed after 7 days of seeding, nothing sooner.
+  (MyAnonamouse) stay available for seeding until manually removed.
 - **Live sports (`apps/media/jellyball`, `jellyball.z7x.org`):**
   [Jellyball](https://github.com/DarthBitBeard/Jellyball) finds the games of the teams ticked in
   its dashboard (Channels & Streams > Sports Catalog > Apply Selected Teams; also always-live
@@ -699,14 +699,16 @@ HelmRelease here.
   settings in place (completed jobs in `/media/downloads/usenet/<category>`, in-progress in
   `.../usenet/incomplete`, categories movies/tv/music/books, the unwanted-extension blacklist
   that fails fake `.exe`/`.scr` releases) and the Newshosting server. SABnzbd defaults to 90% of
-  the 1 Gbps line (900 Mbps, about 107.3 MiB/s); the queue slider is temporary. qBittorrent's (save path
+  the 1 Gbps line (900 Mbps, about 107.3 MiB/s); the queue slider is temporary. SABnzbd waits
+  for downloads to finish before unpacking and pauses downloads during post-processing to avoid
+  competing writes on the single HDD. A paused queue stays paused across restarts. qBittorrent's (save path
   `/media/downloads/torrents`, Automatic torrent management, the same four categories, and
   minimal seeding: stop at ratio 0.1 or 10 minutes, after which the arrs remove the torrent; it
   never queues a seeding torrent, since a queued one doesn't announce and a private tracker then
   counts no seed time). MyAnonamouse grabs override that per torrent: `bindery-setup` gives its
-  indexer 7 days of seeding and no ratio limit (MAM wants 72 h; the margin covers downtime), and
-  the qBittorrent pod's `mam-upkeep` container re-applies that to every private `books` torrent
-  each minute, because Bindery can set it before qBittorrent has added the torrent. The same
+  indexer freeleech-only grabs and a seven-day fallback. Every minute the qBittorrent pod's
+  `mam-upkeep` container removes all seed limits on private `books` torrents so they can keep
+  earning upload credit and bonus points even when downloads are infrequent. The same
   container registers the VPN's exit IP with MAM's dynamic seedbox API whenever it changes; the
   VPN is pinned to AirVPN's New York servers, one network (AS11878), since the MAM session is
   locked to it. qBittorrent is held at 5.2.x because MAM doesn't allow 5.3 yet

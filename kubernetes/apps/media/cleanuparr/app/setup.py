@@ -30,10 +30,8 @@ discover the API while building this. See scripts/lab-logins.py for Cleanuparr's
      arrs' own "Remove Completed" missed (priority 2, same 0.1 ratio qBittorrent itself stops at
      -- see media-config's configure_qbittorrent()). A hardlinked file surviving in the library
      is unaffected either way: deleting one hardlink never touches the inode's other links.
-   - Private-tracker torrents (MyAnonamouse) must seed 72h or count as a hit and run, so they get
-     only a third rule: removed after 7 days of seeding, the same limit their indexer gives
-     qBittorrent (MAM_SEED_MINUTES in bindery/app/setup.py). The margin covers pod restarts and
-     VPN reconnects, during which the tracker counts no seeding time.
+   - Keep private torrents seeding for upload credit and bonus points. Retire the old seven-day
+     rule on existing installs without touching any torrents.
 6. Trigger one Queue Cleaner run so its result is visible in the Cleanuparr logs immediately,
    instead of waiting for the first cron tick.
 
@@ -348,23 +346,14 @@ SEEDING_RULES = [
         "deleteSourceFiles": True,
         "action": "Delete",
     },
-    {
-        "name": "Private trackers - 7 days",
-        "categories": CATEGORIES,
-        "trackerPatterns": [],
-        "tagsAny": [],
-        "tagsAll": [],
-        "priority": 3,
-        "privacyType": "Private",
-        "maxRatio": -1,
-        "minSeedTime": 168,
-        "maxSeedTime": 168,
-        "minSeeders": 0,
-        "maxInactiveDays": -1,
-        "deleteSourceFiles": True,
-        "action": "Delete",
-    },
 ]
+
+
+def retire_private_seed_limit(client_id: str) -> None:
+    for rule in api("GET", f"/seeding-rules/{client_id}"):
+        if rule["name"] == "Private trackers - 7 days" and rule["privacyType"] == "Private":
+            api("DELETE", f"/seeding-rules/{rule['id']}")
+            print("Cleanuparr: retired seven-day private torrent removal rule")
 
 
 def ensure_download_cleaner_config() -> None:
@@ -414,6 +403,7 @@ def main() -> int:
 
     ensure_download_cleaner_config()
     ensure_unlinked_config(qbit_id)
+    retire_private_seed_limit(qbit_id)
     for rule in SEEDING_RULES:
         ensure_seeding_rule(qbit_id, rule)
 
