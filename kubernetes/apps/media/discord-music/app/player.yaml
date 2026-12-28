@@ -1,0 +1,164 @@
+# The browser bundle can roll without closing a room or reconnecting the Discord bot.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cinema-player
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cinema-player
+  template:
+    metadata:
+      labels:
+        app: cinema-player
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      # Don't compete with Jellyfin for CPU when several people need VP8.
+      tolerations:
+        - key: node.kubernetes.io/not-ready
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+        - key: node.kubernetes.io/unreachable
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values: [hnk8s04]
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: jellyfin
+              topologyKey: kubernetes.io/hostname
+      initContainers:
+        - name: build-player
+          image: &node docker.io/library/node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+          workingDir: /build
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              cp /script/package*.json /script/*.js .
+              npm ci --ignore-scripts --no-fund --no-audit --cache /build/cache
+              npm run build
+              cp /tools/ffmpeg /build/ffmpeg
+              ./ffmpeg -hide_banner -encoders | grep -q ' libvpx '
+              ./ffmpeg -hide_banner -encoders | grep -q ' libvorbis '
+          securityContext: &restricted
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - &script
+              name: script
+              mountPath: /script
+              readOnly: true
+            - name: tools
+              mountPath: /tools
+              readOnly: true
+            - name: build
+              mountPath: /build
+      containers:
+        - name: player
+          image: *node
+          workingDir: /build
+          command: [node, /script/player-server.cjs]
+          env:
+            - name: COMPAT_MAX_CONCURRENCY
+              value: '2'
+            - name: FFMPEG_PATH
+              value: /build/ffmpeg
+          ports:
+            - name: http
+              containerPort: 8101
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            timeoutSeconds: 5
+            periodSeconds: 15
+            failureThreshold: 5
+          securityContext: *restricted
+          resources:
+            requests: { cpu: 300m, memory: 192Mi }
+            limits: { cpu: '1', memory: 384Mi }
+          volumeMounts:
+            - *script
+            - name: build
+              mountPath: /build
+              readOnly: true
+      volumes:
+        - name: build
+          emptyDir:
+            sizeLimit: 320Mi
+        - name: tools
+          image:
+            reference: docker.io/mwader/static-ffmpeg:8.1.1@sha256:735f84b905e00d5c618b667f0b053f83b1096f5fc404c607e6134bf2275a0e0a
+            pullPolicy: IfNotPresent
+        - name: script
+          configMap:
+            name: cinema-player
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cinema-player
+spec:
+  selector:
+    app: cinema-player
+  ports:
+    - name: http
+      port: 8101
+      targetPort: http
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: cinema-player
+spec:
+  endpointSelector:
+    matchLabels:
+      app: cinema-player
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: envoy-gateway-system
+            app.kubernetes.io/name: envoy
+      toPorts:
+        - ports: [{ port: '8101', protocol: TCP }]
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports: [{ port: '53', protocol: ANY }]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            app: discord-music
+      toPorts:
+        - ports: [{ port: '8100', protocol: TCP }]
+    # npm ci in the build init container.
+    - toEntities: [world]
+      toPorts:
+        - ports: [{ port: '443', protocol: TCP }]

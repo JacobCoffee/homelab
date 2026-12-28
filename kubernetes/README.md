@@ -472,6 +472,149 @@ HelmRelease here.
   folder's default. Custom formats score CD +10, Lossless +10, WEB +5 and Vinyl -10000 (vinyl rips
   are effectively never taken). FLAC size limits filter out single-file CUE rips, and track
   renaming is on (Artist/Album (Year)/Track).
+- **Patch (`apps/media/discord-music`):** [Elite Music](https://github.com/ThatGuyJacobee/Elite-Music/releases/tag/v1.10.2)
+  joins your voice channel. `/play music:<Spotify track URL>` looks up the song, tries Jellyfin
+  first, then YouTube. It doesn't stream Spotify audio or need a Spotify login. The fallback
+  can miss or pick another recording. `/jellyfin play music:<title>` searches only your library
+  (tracks, albums and playlists).
+  - **Downloads:** Create one ordinary **Media Curator** role in each participating Discord
+    server and assign it to trusted members. It needs no Discord permissions. Only servers
+    listed in `PATCH_MEDIA_GUILDS` can use these commands. Patch checks the role again at
+    confirmation. No Pocket ID, Jellyfin or download-service login is required for requests.
+    Select a match in the private reply and press **Request download**.
+    Each Discord user has separate rolling 30-minute limits across servers:
+    `/request movie` (1 movie), `/request tv` (2 individual seasons), `/request book`
+    (2 books, audiobook by default or choose ebook), and `/request song` (5 songs).
+    A slot opens 30 minutes after each request. Searches, cancellations, existing titles and
+    known failures don't use a slot. If the downloader doesn't respond, Patch holds the slot
+    until it expires to prevent duplicate submissions.
+    Seerr sends movies and shows to Radarr and Sonarr. Bindery searches for the selected book
+    format. Lidarr downloads releases, so check the single or album before confirming a song.
+    A request is not instant playback. After import, use `/watch`, `/jellyfin play` or
+    `/audiobook play`. Read ebooks in Audiobookshelf.
+  - **Audiobooks:** Join voice and use `/audiobook play title:` to pick a book by title
+    or author. Media Curators can queue it alongside music. Multi-file books play in
+    order; use `/pause`, `/seek` and `/stop` as for music. Playback does not cost a
+    download slot or update anyone’s personal Audiobookshelf progress. Newly imported
+    audiobooks appear in Patch within ten minutes.
+  - **Weekend movie night (SideQuest):** In **Events**, press **Nominate a movie** to search
+    the catalog, including titles outside Jellyfin. One pick per member, ten distinct picks
+    per ballot. Nominations open Monday at 9 AM Central and close Tuesday at 6 PM.
+    Vote for a movie and every time you can attend (Friday through Sunday, 6, 8 or 10 PM
+    Central). At 6 PM Wednesday the most popular movie and time win. Ties go to the first
+    listed option. Both polls need votes. Patch requests the winner through Seerr if needed.
+    Mark **Interested** on the scheduled Discord event to get the reminder. At showtime
+    join the voice channel and press **Watch Together**. Discord requires a click to launch.
+    Patch needs **Send Polls**, **Create Events**, **Manage Channels**, and permission to
+    post in Events and voice chat.
+  `/watch movie` and `/watch tv` post an invite to the current channel without sending a ping.
+  Pick a title from the suggestions and, for TV, enter the season and episode (season 0 for
+  specials). Everyone uses the same player. Discord carries
+  voice. Titles and posters are visible to everyone with access to that channel.
+  - **Patch Cinema** (default in your voice channel's chat): click **Watch Together** to launch
+    the Discord Activity. The invite updates in place with the current title, playback state,
+    elapsed minutes and Cinema viewer count. People just sitting in voice don't count.
+    One viewer chooses **Host with Jellyfin** and approves their code in
+    Jellyfin's profile menu under Quick Connect. Guests in that Activity join automatically
+    without Jellyfin accounts. Anyone can press **Play** to resume from the room's paused
+    position, even when guest pauses are off. Wait for an active vote to finish first.
+    Only the host can seek, change episodes or end the screening.
+    The movie keeps playing when the host leaves.
+    Rejoin the same Activity with the same verified Discord account to regain the controls.
+    If the host started without Discord verification, use **Resume hosting** in the sidebar
+    after the original device disconnects and approve Quick Connect with the original Jellyfin
+    account. **End screening** stops playback immediately. Otherwise the room closes after
+    about 30 seconds without viewers. Volume and the details sidebar are local to each viewer.
+    Open **Viewers & sync** to see who's watching. The host can check who is buffering,
+    pause automatically when several viewers stall, or offer another viewer the host role.
+    The new host needs to approve Quick Connect with an account that can play the title.
+    Under **Watch party & queue**, suggest movies from the host's library, upvote a
+    suggestion or send a reaction. The host can play a suggestion immediately, start a
+    ready check or set an intermission timer. Anyone can end the break early.
+    For movies, press **V** or use the vote button to pause for a 30-second vote.
+    Anyone can start another round. If nobody votes, the previous pick stays queued.
+    If you return as a guest, choose **Resume hosting to seek** on the timeline.
+    Choose from up to three movies in the host's library. Change your pick before time runs out.
+    If the movie was playing, it resumes after the vote. The winner plays when it ends.
+    If nobody started a vote, Patch opens one at the end. Ties go to the first tied title
+    on the ballot. Without votes, Patch leaves the next movie up to the host.
+    Press **F** or double-click the video for fullscreen. If Discord blocks browser fullscreen,
+    the video fills the Activity pane instead. Press **Esc** or use the same button to exit.
+    If Discord can't decode the video, Patch switches that viewer to VP8/Vorbis at up to 480p.
+    You can also switch **Compatibility mode** on or off in the sidebar without changing
+    anyone else's stream. Hardware acceleration can stay off.
+    The host can choose **Reload for everyone** to pick up a player update at the current
+    position. Move the pointer or tap the video to bring back the playback controls.
+    Use **CC** to choose subtitles or another audio track just for you.
+    Patch remembers your English, English SDH or Off preference on this device.
+    Open **Captions, sound & shortcuts** for text size, color, background and timing.
+    You can boost dialogue or even out the volume. Picture-in-picture depends on your browser.
+    Text subtitles load while you watch.
+    Embedded text can take several minutes to appear the first time. Switching audio
+    or picture-based subtitles briefly reloads only your video, not the room.
+    **Recent activity** shows who paused, played or skipped and where in the video.
+    Guests confirm before pausing everyone. Turn off **Let guests pause** to give
+    only the host pause control. Space and K work like the playback button.
+    Hosts can jump back or forward 10 seconds for everyone with the buttons beside Play
+    or the left and right arrow keys. On a phone, double-tap the left or right edge.
+    Open **Chapters & autoplay** to jump to a chapter or enable the next episode.
+    Patch prepares the next episode near the end. Anyone can cancel during the countdown.
+    Skip buttons need intro or credits markers. Timeline previews use Jellyfin Trickplay
+    images when available.
+    **Quality & diagnostics** shows playback stats. Auto adjusts quality for your device
+    and retries stalled streams. You can also choose a fixed limit between 360p and 1080p.
+    The host can check the file, subtitles and first video segment in the sidebar.
+    For room-wide issues, check [Patch Cinema in Grafana](https://grafana.z7x.org/d/patch-cinema-stream-diagnostics).
+    Prometheus alerts on persistent buffering, missing reports and dropped or failed requests.
+    Player deployments leave the room running. After a brief server restart the
+    Activity reconnects to the saved position if a viewer returns and the host’s Jellyfin
+    account still has access.
+    If everyone disconnects, use the same **Watch Together** invite within six hours.
+    Reconnect the host’s Jellyfin account and choose **Resume at** in the sidebar.
+    Starting another title or choosing **End screening** discards the invite.
+    The Jellyfin widget on `start.z7x.org` counts one stream per screening. Check
+    the eye icon in Patch for the number of viewers.
+    Patch shows the screening title in its bot presence across **all** its servers, or a
+    count during simultaneous screenings. The Discord Activity name is still Patch.
+    Voice channels show a media icon and `Streaming: <title>` for Cinema, music and
+    audiobooks. Cinema takes priority in a shared channel. Grant Patch **Set Voice Channel Status** and
+    **Manage Channels**. The [Patch invite](https://discord.com/oauth2/authorize?client_id=1585017970571354174&scope=bot%20applications.commands&permissions=281474979974160&integration_type=0)
+    requests both server-wide. For narrower access, grant them only on screening channels.
+    Discord requires the latter when the bot
+    isn't connected to voice. Patch retries permission failures once a minute.
+    This is a player inside Discord, not a Go Live stream. Unclaimed invites expire after
+    ten minutes. In [Activity Settings](https://discord.com/developers/applications/1585017970571354174/embedded),
+    enable Activities and select Web, iOS and Android under **Supported Platforms**.
+    Map `/` to `cinema.z7x.org`. Enable Proxy Authentication when available. For automatic handoff
+    on clients without signed requests, set `vault_discord_music_client_secret` to Patch’s
+    OAuth2 client secret with `scripts/vault-set.py`, then run `scripts/media-secrets.py`.
+    In Patch’s OAuth2 settings, add `https://127.0.0.1` under Redirects and save.
+    Allow Discord’s `identify` scope on both devices. Patch checks the live Activity roster
+    and never grants controls based on a display name.
+    Members need Use Activities.
+    Discord limits development builds to eligible testers until you distribute the Activity.
+  - **Jellyfin Web** (default outside voice): open Jellyfin, select SyncPlay and choose the group named on
+    the card. The movie or episode is queued and paused until someone presses play.
+  - **Moonfin** (`player: Moonfin`): enter the code in Watch Parties. The first viewer takes over
+    as host and starts playback. Moonbase can also notify viewers who opted into party alerts.
+  - Web and Moonfin require individual Jellyfin accounts. Patch holds one unclaimed room per player for ten minutes, leaving when a viewer
+    joins. After that the viewers own the room. Both kinds of room can be discoverable by
+    other eligible users on the server; the Discord channel isn't an access control.
+  1. Create a private [Discord application](https://discord.com/developers/applications) just for
+     this bot. Enable Server Members and Message Content intents. Install it in your server with
+     `bot` and `applications.commands`; grant View Channel, Send Messages, Embed Links, Attach
+     Files, Read Message History, Connect and Speak in the channels you want it to use.
+     Patch registers commands directly in each installed server at startup. Restart the deployment
+     after adding another server. Members need Use Application Commands in the channel.
+  2. In Jellyfin create a hidden, non-admin local `discord-music` user with a password, playback
+     enabled and SyncPlay set to create and join groups. Grant Music, Movies, Shows, Anime and
+     Anime Movies individually, with no live TV, downloads, deletion or control of other users.
+     Keep Moonbase Watch Parties enabled. Patch never uses a server API key.
+  3. From the repo root run `scripts/vault-set.py vault_discord_music_token vault_discord_music_jellyfin_password`
+     (bot token, then Jellyfin password), then `scripts/media-secrets.py`. Commit the encrypted
+     Secret. On rotations, restart `deploy/discord-music` in `media` after Flux syncs the Secret.
+  4. Join a voice channel and try `/play` and `/jellyfin play`. `kubectl -n media logs deploy/discord-music`
+     should show `Effective /play source order: jellyfin -> youtube`.
 - **Subtitles (`apps/media/bazarr`):** the `bazarr-setup` Job (`app/setup.py`) connects Sonarr and
   Radarr and creates one "English" language profile. It is the default and is applied to
   everything already in the library. The minimum score is 85 for episodes and 80 for movies,

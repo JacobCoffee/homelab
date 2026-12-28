@@ -1,0 +1,169 @@
+/* Preferences panel (concatenated into style.css / served by player-server). */
+
+.prefs {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.prefs__group {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.prefs__hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: rgba(246, 243, 234, 0.6);
+}
+
+.prefs__field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.85rem;
+  min-height: 36px;
+}
+
+.prefs__field select {
+  background: rgba(10, 12, 24, 0.5);
+  border: 1px solid rgba(100, 229, 205, 0.18);
+  border-radius: 8px;
+  color: var(--ivory);
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 0.82rem;
+}
+
+.prefs__field input[type="color"] {
+  width: 36px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgba(100, 229, 205, 0.18);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+.prefs__offset {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.prefs__offset input[type="range"] {
+  flex: 1;
+  accent-color: var(--mint);
+}
+
+.prefs__offset .text-btn {
+  padding: 6px 8px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.prefs__offset-value {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--mint);
+  text-align: center;
+}
+
+.prefs__shortcuts {
+  border-top: 1px solid rgba(100, 229, 205, 0.14);
+  padding-top: 10px;
+}
+
+.prefs__shortcuts summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--mint);
+}
+
+.prefs__shortcuts dl {
+  margin: 10px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.prefs__shortcuts dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.prefs__shortcuts dt {
+  flex: none;
+  color: var(--ivory);
+  font-weight: 600;
+}
+
+.prefs__shortcuts dd {
+  margin: 0;
+  text-align: right;
+  color: rgba(246, 243, 234, 0.72);
+}
+
+/* Mobile double-tap seek zones. Only active on touch pointers, and only on the
+   outer thirds of the video, so mouse/trackpad double-click and a center tap
+   still reach the <video> element for the existing fullscreen toggle. */
+
+.prefs-tap-zone {
+  position: absolute;
+  inset: 0 auto 72px 0;
+  width: 35%;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.prefs-tap-zone--right {
+  left: auto;
+  right: 0;
+}
+
+@media (pointer: coarse) {
+  .prefs-tap-zone {
+    pointer-events: auto;
+  }
+}
+
+.video-wrap:has(.tracks-menu:not([hidden])) .prefs-tap-zone,
+.video-wrap:has(.poll-overlay:not([hidden])) .prefs-tap-zone {
+  pointer-events: none;
+}
+
+.prefs-tap-zone__flash {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--ivory);
+  background: rgba(10, 12, 24, 0.55);
+  border-radius: 999px;
+  padding: 10px 16px;
+  opacity: 0;
+}
+
+.prefs-tap-zone__flash.is-active {
+  animation: prefs-tap-flash 0.5s ease-out;
+}
+
+@keyframes prefs-tap-flash {
+  0% { opacity: 1; transform: scale(0.9); }
+  100% { opacity: 0; transform: scale(1.15); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prefs-tap-zone__flash.is-active {
+    animation: none;
+    opacity: 0.9;
+  }
+}

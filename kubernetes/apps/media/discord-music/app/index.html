@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#13182d" />
+  <title>Patch Cinema</title>
+  <link rel="icon" href="/patch.png" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="hud">
+      <div class="brand">
+        <img src="/patch.png" alt="" class="brand__mark" width="36" height="36" />
+        <span class="brand__name">Patch Cinema</span>
+      </div>
+      <button type="button" class="hud__viewers" id="viewers" aria-controls="audience-panel" title="Show viewers" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c-5.5 0-9.8 4.1-11 7 1.2 2.9 5.5 7 11 7s9.8-4.1 11-7c-1.2-2.9-5.5-7-11-7zm0 11.5A4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 0 1 0 9zm0-7A2.5 2.5 0 1 0 12 14a2.5 2.5 0 0 0 0-4.5z"/></svg>
+        <span id="viewer-count">0</span><span class="viewer-label"> watching</span>
+      </button>
+    </header>
+
+    <main class="stage">
+      <section class="screen is-active" data-screen="loading">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>Finding tonight&rsquo;s screening&hellip;</p>
+      </section>
+
+      <section class="screen" data-screen="discord-required">
+        <img src="/patch.png" alt="Patch" class="screen__mark" />
+        <h1>Open this in Discord</h1>
+        <p>Patch Cinema only runs as a Discord Activity. Launch it from a voice channel to continue.</p>
+      </section>
+
+      <section class="screen" data-screen="no-selection">
+        <img src="/patch.png" alt="Patch" class="screen__mark" />
+        <h1>Nothing queued yet</h1>
+        <p>Run <code>/watch movie</code> or <code>/watch tv</code> in this voice channel&rsquo;s chat. The screening will appear here automatically.</p>
+      </section>
+
+      <section class="screen" data-screen="denied">
+        <img src="/patch.png" alt="Patch" class="screen__mark" />
+        <h1>Patch can&rsquo;t let you in</h1>
+        <p>Your Jellyfin account can&rsquo;t play this title. Ask the server owner to check library and playback permissions.</p>
+      </section>
+
+      <section class="screen" data-screen="error">
+        <img src="/patch.png" alt="Patch" class="screen__mark" />
+        <h1>Can&rsquo;t start the screening</h1>
+        <p id="error-detail">Patch lost the signal for a moment.</p>
+        <button type="button" class="btn btn--accent" id="retry-btn">Try again</button>
+      </section>
+
+      <section class="screen" data-screen="connect">
+        <div class="connect-card">
+          <div class="connect-card__body">
+            <h1 id="connect-title">&mdash;</h1>
+            <p class="meta" id="connect-meta"></p>
+            <div id="lobby">
+              <p id="wait-message" role="status">Waiting for a host. You&rsquo;ll join automatically, no Jellyfin account needed.</p>
+              <label class="remember-toggle" hidden>
+                <input type="checkbox" id="remember-toggle" checked />
+                <span>Remember this account <small id="remember-hint">on this device</small></span>
+              </label>
+              <button type="button" class="btn btn--accent" id="host-btn">Host with Jellyfin</button>
+              <button type="button" class="text-btn" id="unlink-lobby-btn" hidden>Unlink Jellyfin</button>
+            </div>
+            <div id="host-login" hidden>
+              <p>Approve this code in Jellyfin under <strong>Profile &rarr; Quick Connect</strong>.</p>
+              <div class="connect-code" id="connect-code" aria-live="polite"></div>
+              <p class="connect-hint" id="hosting-hint">Leaving won’t stop the movie. Choose End screening to stop it for everyone.</p>
+              <button type="button" class="text-btn" id="cancel-host">Wait as a guest</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="screen" data-screen="player">
+        <div class="cinema">
+          <div class="video-wrap" id="video-wrap" tabindex="0">
+            <video id="video" playsinline webkit-playsinline="true"></video>
+
+            <div class="overlay autoplay-block" id="autoplay-block" hidden>
+              <button type="button" class="btn btn--accent" id="autoplay-btn">Tap to join the screening</button>
+            </div>
+
+            <div class="overlay buffering" id="buffering" hidden aria-hidden="true">
+              <div class="spinner"></div>
+            </div>
+
+            <div class="overlay compat-block" id="compat-block" hidden>
+              <div class="compat-block__body">
+                <p id="compat-detail">This device can&rsquo;t play the current format.</p>
+                <button type="button" class="btn btn--accent" id="compat-btn">Switch to compatibility mode</button>
+              </div>
+            </div>
+
+            <div class="feature-layer" id="party-overlay"></div>
+            <div class="feature-layer" id="episodes-overlay"></div>
+            <div class="feature-layer" id="preferences-overlay"></div>
+            <div class="feature-layer" id="streaming-overlay"></div>
+            <div id="host-offer" role="status" hidden>
+              <span>Take over hosting with your Jellyfin account?</span>
+              <button class="text-btn" type="button" data-accept>Connect</button>
+              <button class="text-btn" type="button" data-decline>Decline</button>
+            </div>
+
+            <div class="overlay poll-overlay" id="poll-overlay" hidden>
+              <div class="poll-card" role="group" aria-labelledby="poll-heading">
+                <div class="poll-card__head">
+                  <h2 id="poll-heading" aria-live="polite">Vote for the next movie</h2>
+                  <span class="poll-timer" id="poll-time-left">0:00</span>
+                </div>
+                <div class="poll-timer-track"><div class="poll-timer-fill" id="poll-timer-fill"></div></div>
+                <div class="poll-options" id="poll-options" role="group" aria-label="Movie choices"></div>
+                <p class="poll-hint" id="poll-hint">Pick one. You can change your vote until the timer ends.</p>
+              </div>
+            </div>
+
+            <div class="controls" id="controls">
+              <div class="controls__scrub">
+                <input type="range" id="seek" class="seek" min="0" max="1000" step="1" value="0" aria-label="Seek position" />
+                <div class="controls__time">
+                  <span id="time-current">0:00</span>
+                  <button type="button" class="text-btn" id="seek-reclaim" hidden>Resume hosting to seek</button>
+                  <span id="time-duration">0:00</span>
+                </div>
+              </div>
+              <div class="controls__row">
+                <div class="controls__transport">
+                  <button type="button" class="ctrl-btn" id="previous-btn" aria-label="Previous episode" title="Previous episode" hidden>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h2v14H5zm14 0v14L8 12z"/></svg>
+                  </button>
+                  <button type="button" class="ctrl-btn" id="back-btn" aria-label="Back 10 seconds" title="Back 10 seconds (Left arrow)" hidden>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path id="skip-arc" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 2 9 5l3 3M9 5h4a8.5 8.5 0 1 1-8.4 5"/>
+                      <text x="12" y="17" text-anchor="middle" font-size="10" font-weight="700">10</text>
+                    </svg>
+                  </button>
+                  <button type="button" class="ctrl-btn" id="play-btn" aria-label="Play" aria-pressed="false">
+                    <svg class="icon icon--play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                    <svg class="icon icon--pause" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+                    <span id="guest-pause-label" hidden>Pause</span>
+                  </button>
+                  <button type="button" class="ctrl-btn" id="forward-btn" aria-label="Forward 10 seconds" title="Forward 10 seconds (Right arrow)" hidden>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <use href="#skip-arc" transform="translate(24 0) scale(-1 1)"/>
+                      <text x="12" y="17" text-anchor="middle" font-size="10" font-weight="700">10</text>
+                    </svg>
+                  </button>
+                  <button type="button" class="ctrl-btn" id="next-btn" aria-label="Next episode" title="Next episode" hidden>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5h2v14h-2zM5 5l11 7-11 7z"/></svg>
+                  </button>
+                </div>
+                <button type="button" class="ctrl-btn" id="mute-btn" aria-label="Mute">
+                  <svg class="icon icon--vol" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h4l5 5V5L7 10H3z"/></svg>
+                  <svg class="icon icon--muted" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M16.5 12 20 8.5 18.5 7 15 10.5 11.5 7 10 8.5l3.5 3.5L10 15.5 11.5 17l3.5-3.5 3.5 3.5 1.5-1.5z"/></svg>
+                </button>
+                <input type="range" id="volume" class="volume" min="0" max="1" step="0.01" value="1" aria-label="Volume" />
+                <span class="controls__title" id="now-playing"></span>
+                <button type="button" class="ctrl-btn" id="vote-btn" aria-label="Start a vote for the next movie" title="Start a vote (V)" hidden>
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h4v-6H3v6zm7 0h4V9h-4v11zm7 0h4V4h-4v16z"/></svg>
+                </button>
+                <button type="button" class="ctrl-btn" id="tracks-btn" aria-expanded="false" aria-controls="tracks-menu" aria-label="Subtitles and audio" title="Subtitles and audio · Just for you" hidden>
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 7.5H9.5v-.25c0-.138-.112-.25-.25-.25h-1.5c-.138 0-.25.112-.25.25v2.5c0 .138.112.25.25.25h1.5c.138 0 .25-.112.25-.25v-.25H11v.5c0 .828-.672 1.5-1.5 1.5h-2C6.672 15 6 14.328 6 13.5v-3C6 9.672 6.672 9 7.5 9h2c.828 0 1.5.672 1.5 1.5v.5zm7 0h-1.5v-.25c0-.138-.112-.25-.25-.25h-1.5c-.138 0-.25.112-.25.25v2.5c0 .138.112.25.25.25h1.5c.138 0 .25-.112.25-.25v-.25H18v.5c0 .828-.672 1.5-1.5 1.5h-2c-.828 0-1.5-.672-1.5-1.5v-3c0-.828.672-1.5 1.5-1.5h2c.828 0 1.5.672 1.5 1.5v.5z"/></svg>
+                </button>
+                <button type="button" class="ctrl-btn" id="details-btn" aria-controls="info-panel" aria-expanded="true" aria-label="Hide details" title="Hide details">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM15 4v16"/></svg>
+                </button>
+                <button type="button" class="ctrl-btn" id="fullscreen-btn" aria-label="Fullscreen">
+                  <svg class="icon enter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/></svg>
+                  <svg class="icon exit-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h3V5h2v5H5zm9-3h2v3h3v2h-5zm-9 9h5v5H8v-3H5zm9 0h5v2h-3v3h-2z"/></svg>
+                </button>
+                <button type="button" class="ctrl-btn" id="popout-btn" aria-label="Open in browser" title="Open in browser" hidden>
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7zM5 5h5V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5h-2v5H5V5z"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="tracks-menu" id="tracks-menu" hidden>
+              <p class="tracks-menu__status" id="tracks-status" role="status" aria-live="polite" hidden>Updating&hellip;</p>
+              <fieldset class="tracks-menu__group">
+                <legend>Subtitles · Just for you</legend>
+                <div id="tracks-subs-options"></div>
+              </fieldset>
+              <fieldset class="tracks-menu__group">
+                <legend>Audio</legend>
+                <div id="tracks-audio-options"></div>
+              </fieldset>
+            </div>
+          </div>
+
+          <aside class="info-panel" id="info-panel">
+            <img id="info-poster" class="info-panel__poster" src="/patch.png" alt="" hidden />
+            <div class="info-panel__body">
+              <h1 id="info-title">&mdash;</h1>
+              <p id="info-episode" hidden></p>
+              <p class="meta" id="info-meta"></p>
+              <p class="overview" id="info-overview"></p>
+              <p class="role" id="role"></p>
+              <button type="button" class="btn btn--accent" id="resume-btn" hidden>Resume</button>
+              <div class="feature-panels">
+                <details name="cinema-settings">
+                  <summary>Viewers &amp; sync</summary>
+                  <div id="audience-panel">
+                    <ul aria-label="Viewers"></ul>
+                    <label class="tracks-menu__toggle" hidden>
+                      <input type="checkbox" />
+                      <span>Pause when two or more viewers buffer for 4 seconds</span>
+                    </label>
+                  </div>
+                </details>
+                <details name="cinema-settings">
+                  <summary>Watch party &amp; queue</summary>
+                  <div id="party-panel"></div>
+                </details>
+                <details name="cinema-settings">
+                  <summary>Chapters &amp; autoplay</summary>
+                  <div id="episodes-panel"></div>
+                </details>
+                <details name="cinema-settings">
+                  <summary>Captions, sound &amp; shortcuts</summary>
+                  <div id="preferences-panel"></div>
+                </details>
+                <details name="cinema-settings">
+                  <summary>Quality &amp; diagnostics</summary>
+                  <div id="streaming-panel"></div>
+                  <dl id="preflight" hidden>
+                    <dt>Video file</dt><dd data-check="file"></dd>
+                    <dt>Subtitles</dt><dd data-check="subtitles"></dd>
+                    <dt>Video segment</dt><dd data-check="transcode"></dd>
+                  </dl>
+                </details>
+              </div>
+              <section class="room-log" id="room-log" aria-labelledby="room-log-title" hidden>
+                <h2 id="room-log-title">Recent activity</h2>
+                <ol id="room-actions"></ol>
+              </section>
+              <label class="tracks-menu__toggle" id="guest-pause-setting" hidden>
+                <input type="checkbox" id="guest-pause" />
+                <span>Let guests pause</span>
+              </label>
+              <button type="button" class="text-btn" id="reclaim-btn" hidden>Resume hosting</button>
+              <div class="up-next" id="up-next" hidden>
+                <img id="up-next-poster" class="up-next__poster" alt="" hidden />
+                <div class="up-next__body">
+                  <span class="up-next__label">Up next</span>
+                  <span class="up-next__title" id="up-next-title"></span>
+                </div>
+              </div>
+              <label class="tracks-menu__toggle" id="compat-setting" hidden>
+                <input type="checkbox" id="compatible-toggle" />
+                <span>Compatibility mode</span>
+              </label>
+              <button type="button" class="text-btn" id="reload-btn" hidden>Reload for everyone</button>
+              <div class="library" id="library" hidden>
+                <button type="button" class="text-btn" id="library-toggle" aria-expanded="false" aria-controls="library-panel">Browse library</button>
+                <div class="library__panel" id="library-panel" hidden>
+                  <div class="library__tabs" role="radiogroup" aria-label="Library type">
+                    <button type="button" class="library__tab" id="library-tab-movie" aria-pressed="true">Movies</button>
+                    <button type="button" class="library__tab" id="library-tab-tv" aria-pressed="false">Shows</button>
+                  </div>
+                  <input type="search" id="library-search" placeholder="Search&hellip;" aria-label="Search library" />
+                  <button type="button" class="text-btn" id="library-back" hidden>&larr; Back to shows</button>
+                  <ul class="library__list" id="library-list"></ul>
+                  <button type="button" class="text-btn" id="library-more" hidden>Load more</button>
+                  <p class="library__empty" id="library-empty" hidden>Nothing found.</p>
+                  <div class="library__confirm" id="library-confirm" hidden>
+                    <p id="library-confirm-text"></p>
+                    <div>
+                      <button type="button" class="text-btn" id="library-confirm-cancel">Cancel</button>
+                      <button type="button" class="btn btn--accent" id="library-confirm-switch">Switch</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <button type="button" class="text-btn" id="unlink-panel-btn" hidden>Unlink Jellyfin</button>
+              <button type="button" class="text-btn" id="end-btn" hidden>End screening</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="reclaim-dialog" aria-labelledby="reclaim-question">
+      <form method="dialog">
+        <h2 id="reclaim-question">Resume hosting</h2>
+        <p>Open Jellyfin with the account that started this screening. Enter this code under <strong>Profile → Quick Connect</strong>.</p>
+        <p class="connect-code" id="reclaim-code" aria-live="polite"></p>
+        <button class="text-btn" value="cancel" autofocus>Keep watching as a guest</button>
+      </form>
+    </dialog>
+    <dialog id="pause-dialog" aria-labelledby="pause-question">
+      <form method="dialog">
+        <h2 id="pause-question">Pause for everyone?</h2>
+        <p>Anyone watching can resume playback.</p>
+        <button class="text-btn" value="cancel" autofocus>Keep watching</button>
+        <button class="btn btn--accent" value="pause">Pause for everyone</button>
+      </form>
+    </dialog>
+    <dialog id="reload-dialog" aria-labelledby="reload-question">
+      <form method="dialog">
+        <h2 id="reload-question">Reload everyone&rsquo;s player?</h2>
+        <p>Everyone will rejoin this screening at the same point.</p>
+        <button class="text-btn" value="cancel" autofocus>Cancel</button>
+        <button class="btn btn--accent" value="reload">Reload for everyone</button>
+      </form>
+    </dialog>
+    <dialog id="end-dialog" aria-labelledby="end-question">
+      <form method="dialog">
+        <h2 id="end-question">End the screening for everyone?</h2>
+        <button class="text-btn" value="cancel" autofocus>Keep watching</button>
+        <button class="btn btn--accent" value="end">End screening</button>
+      </form>
+    </dialog>
+    <dialog id="unlink-dialog" aria-labelledby="unlink-question">
+      <form method="dialog">
+        <h2 id="unlink-question">Unlink Jellyfin and end the screening?</h2>
+        <button class="text-btn" value="cancel" autofocus>Keep hosting</button>
+        <button class="btn btn--accent" value="unlink">Unlink</button>
+      </form>
+    </dialog>
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  </div>
+
+  <script type="module" src="/player.js"></script>
+</body>
+</html>

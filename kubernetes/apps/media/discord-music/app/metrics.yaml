@@ -1,0 +1,18 @@
+# Private Prometheus target for metrics.cjs (in-process with the cinema container, not a
+# separate exporter). Scraped by observability/discord-music (ServiceMonitor, namespaceSelector
+# media) -- never put on the cinema.z7x.org HTTPRoute. Ingress from observability is already
+# allowed by network/lab-sso's lab-sso-ingress policy (every media pod but playback-reader and
+# request-gateway); no change to networkpolicy.yaml needed.
+apiVersion: v1
+kind: Service
+metadata:
+  name: discord-music-metrics
+  labels:
+    app.kubernetes.io/name: discord-music-metrics  # what the ServiceMonitor selects on
+spec:
+  selector:
+    app: discord-music
+  ports:
+    - name: metrics
+      port: 9108
+      targetPort: metrics

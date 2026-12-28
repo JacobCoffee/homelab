@@ -1,0 +1,56 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: media
+resources:
+  - ./deployment.yaml
+  - ./cinema.yaml
+  - ./metrics.yaml
+  - ./player.yaml
+  - ./networkpolicy.yaml
+  - ./secret.sops.yaml
+configMapGenerator:
+  - name: discord-music-script
+    files:
+      - ./start.cjs
+      - ./watch.js
+      - ./weekend.cjs
+      - ./weekend-polls.cjs
+      - ./movie-event.cjs
+      - ./access.cjs
+      - ./request.js
+      - ./requests.cjs
+      - ./screen-requests.cjs
+      - ./song-requests.cjs
+      - ./book-requests.cjs
+      - ./audiobook.js
+      - ./audiobook-library.cjs
+      - ./cinema.cjs
+      - ./metrics.cjs
+      - ./audience.cjs
+      - ./preflight.cjs
+      - ./party.cjs
+      - ./episodes.cjs
+      - ./video.cjs
+      - ./recovery.cjs
+      - ./vote.cjs
+      - ./status.cjs
+  - name: cinema-player
+    files:
+      - ./player-server.cjs
+      - ./compatibility.cjs
+      - ./webm.js
+      - ./index.html
+      - ./style.css
+      - ./player.js
+      - ./audience.js
+      - ./streaming.js
+      - ./streaming.css
+      - ./party.js
+      - ./party.css
+      - ./preferences.js
+      - ./preferences.css
+      - ./episodes.js
+      - ./episodes.css
+      - ./patch.png
+      - ./package.json
+      - ./package-lock.json

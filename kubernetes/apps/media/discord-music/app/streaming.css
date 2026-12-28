@@ -1,0 +1,15 @@
+/* Streaming (adaptive video quality) sidebar panel. Reuses .tracks-menu__group
+   and .tracks-menu__option from style.css for the fieldset/radio look; this
+   file only adds the bits specific to this panel. */
+
+.quality-menu__options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.quality-menu__status {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  color: var(--mint);
+}

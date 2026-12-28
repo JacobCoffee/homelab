@@ -1,0 +1,200 @@
+{
+  "title": "Patch Cinema Stream Diagnostics",
+  "uid": "patch-cinema-stream-diagnostics",
+  "description": "Playback and request health across Patch Cinema screenings. See the patch-cinema alert group for persistent stalls, missing reports and request failures.",
+  "tags": ["patch-cinema"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": { "text": "Prometheus", "value": "prometheus" },
+        "hide": 0,
+        "label": "Metrics"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Active rooms",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "targets": [{ "expr": "patch_cinema_rooms_active", "refId": "A" }]
+    },
+    {
+      "id": 2,
+      "title": "Viewers present",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
+      "targets": [{ "expr": "patch_cinema_viewers_present", "refId": "A" }]
+    },
+    {
+      "id": 3,
+      "title": "Viewers buffering",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
+      "fieldConfig": { "defaults": { "thresholds": { "steps": [
+        { "color": "green", "value": null }, { "color": "yellow", "value": 1 }, { "color": "red", "value": 3 }
+      ] } } },
+      "targets": [{ "expr": "patch_cinema_viewers_buffering", "refId": "A" }]
+    },
+    {
+      "id": 4,
+      "title": "Viewers stale (no health report)",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "thresholds": { "steps": [
+        { "color": "green", "value": null }, { "color": "red", "value": 1 }
+      ] } } },
+      "targets": [{ "expr": "patch_cinema_viewers_stale", "refId": "A" }]
+    },
+    {
+      "id": 5,
+      "title": "Dropped request rate",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "thresholds": { "steps": [
+        { "color": "green", "value": null }, { "color": "red", "value": 0.2 }
+      ] } } },
+      "targets": [{ "expr": "sum(rate(patch_cinema_requests_total{outcome=\"aborted\"}[5m]))", "refId": "A" }]
+    },
+    {
+      "id": 6,
+      "title": "Request error/timeout rate",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "thresholds": { "steps": [
+        { "color": "green", "value": null }, { "color": "red", "value": 0.1 }
+      ] } } },
+      "targets": [{
+        "expr": "sum(rate(patch_cinema_requests_total{outcome=~\"error|timeout\"}[5m])) / sum(rate(patch_cinema_requests_total[5m]))",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 7,
+      "title": "Viewers: present, buffering, stale",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "targets": [
+        { "expr": "patch_cinema_viewers_present", "legendFormat": "Present", "refId": "A" },
+        { "expr": "patch_cinema_viewers_buffering", "legendFormat": "Buffering", "refId": "B" },
+        { "expr": "patch_cinema_viewers_stale", "legendFormat": "Stale", "refId": "C" }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Requests by outcome",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "stacking": { "mode": "normal" } } } },
+      "targets": [{
+        "expr": "sum by (outcome) (rate(patch_cinema_requests_total[5m]))",
+        "legendFormat": "{{ outcome }}",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 9,
+      "title": "Viewer buffer seconds (p50 / p90)",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.5, sum(rate(patch_cinema_viewer_buffer_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.9, sum(rate(patch_cinema_viewer_buffer_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p90",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Guest playback lag behind host (p50 / p90)",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.5, sum(rate(patch_cinema_viewer_lag_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.9, sum(rate(patch_cinema_viewer_lag_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p90",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Dropped video frames (rate)",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+      "targets": [{ "expr": "rate(patch_cinema_viewer_dropped_frames_total[5m])", "legendFormat": "dropped frames/s", "refId": "A" }]
+    },
+    {
+      "id": 12,
+      "title": "Request duration (p50 / p95)",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.5, sum(rate(patch_cinema_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(patch_cinema_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p95",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "Process resident memory",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 28 },
+      "fieldConfig": { "defaults": { "unit": "bytes" } },
+      "targets": [{ "expr": "patch_cinema_process_resident_memory_bytes", "refId": "A" }]
+    },
+    {
+      "id": 14,
+      "title": "Event loop lag",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 28 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [{ "expr": "patch_cinema_eventloop_lag_seconds", "refId": "A" }]
+    }
+  ]
+}

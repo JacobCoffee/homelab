@@ -1,0 +1,61 @@
+# Patch Cinema's own stream-health/request metrics (kubernetes/apps/media/discord-music/app/
+# metrics.cjs), not a chart-provided exporter: no Service carries this release's Helm labels, so
+# it's scraped the same way as the control-plane/cilium/envoy entries in this directory.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: discord-music
+  namespace: observability
+spec:
+  namespaceSelector:
+    matchNames: [media]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: discord-music-metrics
+  endpoints:
+    - port: metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: patch-cinema
+  namespace: observability
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: patch-cinema
+      rules:
+        - alert: CinemaMetricsMissing
+          expr: absent(patch_cinema_rooms_active)
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: "No Patch Cinema metrics. Check the discord-music ServiceMonitor."
+        - alert: CinemaViewersBuffering
+          expr: patch_cinema_viewers_buffering / clamp_min(patch_cinema_viewers_present, 1) > 0.3
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: "Over 30% of Patch Cinema viewers have been buffering for 5m"
+        - alert: CinemaViewersStale
+          expr: patch_cinema_viewers_stale > 0
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "{{ $value }} Patch Cinema viewer(s) have reported no stream health for 10m"
+        - alert: CinemaRequestsDropping
+          expr: sum(rate(patch_cinema_requests_total{outcome="aborted"}[5m])) > 0.2
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "Patch Cinema clients disconnected before {{ $value | printf \"%.2f\" }} requests/s finished"
+        - alert: CinemaRequestErrorRateHigh
+          expr: >-
+            sum(rate(patch_cinema_requests_total{outcome=~"error|timeout"}[5m]))
+            / sum(rate(patch_cinema_requests_total[5m])) > 0.1
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: "Over 10% of Patch Cinema requests are failing or timing out"

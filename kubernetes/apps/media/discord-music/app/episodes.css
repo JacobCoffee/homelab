@@ -1,0 +1,128 @@
+/* Chapters & autoplay (concatenated into style.css / served by player-server). */
+
+.episodes-autonext {
+  margin-bottom: 10px;
+}
+
+.episodes-chapters__label {
+  margin: 0 0 6px;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: rgba(246, 243, 234, 0.55);
+}
+
+.episodes-chapters__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.episodes-chapters__item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 4px;
+  font-size: 0.82rem;
+  border-radius: 6px;
+}
+
+button.episodes-chapters__item:hover {
+  background: rgba(100, 229, 205, 0.1);
+  text-decoration: none;
+}
+
+.episodes-chapters__item--static {
+  color: rgba(246, 243, 234, 0.6);
+  cursor: default;
+}
+
+/* Overlay pieces live inside #episodes-overlay (display: contents), so each is
+   positioned independently over the video. */
+
+.episodes-countdown {
+  position: absolute;
+  right: 16px;
+  bottom: 106px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(10, 12, 24, 0.88);
+  border: 1px solid rgba(100, 229, 205, 0.22);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 10px 14px;
+  font-size: 0.85rem;
+}
+
+.episodes-countdown__text {
+  font-variant-numeric: tabular-nums;
+  color: var(--ivory);
+}
+
+.episodes-countdown__cancel {
+  padding: 0;
+  font-size: inherit;
+}
+
+.episodes-skip {
+  position: absolute;
+  right: 16px;
+  bottom: 106px;
+  z-index: 6;
+}
+
+.episodes-skip__btn {
+  padding: 8px 16px;
+  font-size: 0.85rem;
+}
+
+.episodes-countdown:not([hidden]) ~ .episodes-skip {
+  bottom: 162px;
+}
+
+@media (pointer: coarse) {
+  .episodes-countdown__cancel, .episodes-skip__btn { min-height: 44px; }
+  .episodes-countdown, .episodes-skip { bottom: 120px; }
+  .episodes-countdown:not([hidden]) ~ .episodes-skip { bottom: 192px; }
+}
+
+@media (max-width: 520px) {
+  .episodes-countdown, .episodes-skip { bottom: auto; top: 12px; }
+  .episodes-countdown:not([hidden]) ~ .episodes-skip { bottom: auto; top: 88px; }
+}
+
+.episodes-preview {
+  position: fixed;
+  z-index: 8;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.episodes-preview__image {
+  border-radius: 6px;
+  border: 1px solid rgba(100, 229, 205, 0.3);
+  box-shadow: var(--shadow);
+  background-color: rgba(10, 12, 24, 0.9);
+  background-repeat: no-repeat;
+}
+
+.episodes-preview__time {
+  background: rgba(10, 12, 24, 0.88);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ivory);
+  white-space: nowrap;
+}

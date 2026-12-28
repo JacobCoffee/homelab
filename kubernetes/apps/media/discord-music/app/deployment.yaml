@@ -1,0 +1,255 @@
+# Only the room owner can mount the encrypted checkpoints. Never overlap bot sessions.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cinema-state
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: proxmox-vmdata
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: discord-music
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: discord-music
+  template:
+    metadata:
+      labels:
+        app: discord-music
+    spec:
+      # The RWO volume already constrains us to hnhv02. Prefer 03 but allow
+      # failover to 04 after eviction and a safe CSI detach.
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [hnk8s03]
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: PreferNoSchedule
+        - key: node.kubernetes.io/not-ready
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 60
+        - key: node.kubernetes.io/unreachable
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 60
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: cinema
+          image: &node docker.io/library/node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+          command: ["node", "/script/cinema.cjs"]
+          env:
+            - name: CINEMA_STATE_DIR
+              value: /state
+            - name: CINEMA_STATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: discord-music
+                  key: CINEMA_STATE_KEY
+            - name: DISCORD_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: discord-music
+                  key: DISCORD_CLIENT_SECRET
+                  optional: true
+            - name: DISCORD_PUBLIC_KEY
+              value: "8e6dc3b1efcf918a97657f527b7c1bb9baffd5efd67e5f578c9e8becbac59a0e"
+          ports:
+            - name: cinema
+              containerPort: 8100
+            - name: metrics
+              containerPort: 9108
+          readinessProbe:
+            httpGet: { path: /healthz, port: cinema }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /healthz, port: cinema }
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 5
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - &script
+              name: script
+              mountPath: /script
+              readOnly: true
+            - name: socket
+              mountPath: /run/patch
+            - name: state
+              mountPath: /state
+        # The command loader receives neither downloader credentials nor filesystem access.
+        - name: media-requests
+          image: *node
+          command: ["node", "/script/requests.cjs"]
+          env:
+            - name: SEERR_API_KEY
+              valueFrom:
+                secretKeyRef: { name: jellyfin-plugins, key: SEERR_API_KEY }
+            - name: BINDERY_API_KEY
+              valueFrom:
+                secretKeyRef: { name: bindery, key: BINDERY_API_KEY }
+            - name: LIDARR_API_KEY
+              valueFrom:
+                secretKeyRef: { name: arr-api-keys, key: LIDARR_API_KEY }
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              memory: 384Mi
+          volumeMounts:
+            - *script
+            - &mediaSocket
+              name: media-socket
+              mountPath: /run/patch
+            - name: state
+              mountPath: /requests
+              subPath: requests
+            - name: audiobooks
+              mountPath: /audiobooks
+              subPath: library/audiobooks
+              readOnly: true
+        - name: elite-music
+          image: docker.io/thatguyjacobee/elitemusic:v1.10.2@sha256:10ce94f4caa41eb5f0bc5bd4fe1cee538da3ba93a63a887d2c79ff11820c328c
+          command: ["node", "/script/start.cjs"]
+          env:
+            - name: CINEMA_SOCKET
+              value: /run/cinema/cinema.sock
+            - name: PATCH_MEDIA_GUILDS
+              value: "713540960558120986,1564671275316543508"
+            - name: TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: discord-music
+                  key: TOKEN
+            - name: JELLYFIN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: discord-music
+                  key: JELLYFIN_USER
+            - name: JELLYFIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: discord-music
+                  key: JELLYFIN_PASSWORD
+            - name: CFG_VERSION
+              value: "2.3"
+            - name: PRESENCE
+              value: /play | /jellyfin | /watch
+            - name: EMBED_COLOUR
+              value: "#64E5CD"
+            - name: ENABLE_JELLYFIN
+              value: "true"
+            - name: PLAYBACK_SOURCE_ORDER
+              value: jellyfin,youtube
+            - name: LEAVE_ON_EMPTY
+              value: "true"
+            - name: LEAVE_ON_EMPTY_COOLDOWN
+              value: "60000"
+            - name: LEAVE_ON_END
+              value: "true"
+            - name: LEAVE_ON_END_COOLDOWN
+              value: "300000"
+            - name: LEAVE_ON_STOP
+              value: "true"
+          startupProbe:
+            exec: &ready
+              command: ["node", "-e", "fetch('http://127.0.0.1:8096/ready').then(r => process.exit(r.ok ? 0 : 1))"]
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 12
+          readinessProbe:
+            exec: *ready
+            periodSeconds: 30
+            timeoutSeconds: 3
+          livenessProbe:
+            exec: *ready
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 6
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - *script
+            - name: socket
+              mountPath: /run/cinema
+            - *mediaSocket
+            - name: state
+              mountPath: /movie-night
+              subPath: movie-night
+            - name: script
+              mountPath: /elite-music/commands/music/request.js
+              subPath: request.js
+              readOnly: true
+            - name: script
+              mountPath: /elite-music/commands/music/audiobook.js
+              subPath: audiobook.js
+              readOnly: true
+            - name: script
+              mountPath: /elite-music/commands/music/watch.js
+              subPath: watch.js
+              readOnly: true
+      volumes:
+        - name: state
+          persistentVolumeClaim:
+            claimName: cinema-state
+        - name: socket
+          emptyDir:
+            medium: Memory
+        - name: script
+          configMap:
+            name: discord-music-script
+        - name: media-socket
+          emptyDir:
+            medium: Memory
+        - name: audiobooks
+          persistentVolumeClaim:
+            claimName: media
+            readOnly: true

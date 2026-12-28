@@ -21,6 +21,7 @@ resources:
   - ./sabnzbd/ks.yaml
   - ./media-config/ks.yaml
   - ./jellyfin/ks.yaml
+  - ./discord-music/ks.yaml
   - ./playback-reader/ks.yaml
   - ./request-gateway/ks.yaml
   - ./dispatcharr/ks.yaml

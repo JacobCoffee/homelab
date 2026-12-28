@@ -6,6 +6,7 @@ resources:
   - ./cert-manager.yaml
   - ./flux.yaml
   - ./probes.yaml
+  - ./discord-music.yaml
   - ./prometheusrule.yaml
   - ./lgm.yaml
   - ./opnsense.yaml

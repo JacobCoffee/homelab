@@ -1,0 +1,13 @@
+{
+  "name": "patch-cinema",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "esbuild player.js --bundle --minify --outfile=dist/player.js"
+  },
+  "dependencies": {
+    "@discord/embedded-app-sdk": "2.5.0",
+    "esbuild": "0.28.2",
+    "hls.js": "1.7.5"
+  }
+}

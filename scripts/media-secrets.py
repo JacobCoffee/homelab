@@ -44,6 +44,12 @@ TARGETS = [
         # `sops set --value-stdin` (see the comment in plugins-secret.sops.yaml).
         "vault_seerr_api_key": "SEERR_API_KEY",
     }),
+    # Restart discord-music after rotation. Patch uses a restricted local user, not the server API key.
+    (MEDIA / "discord-music/app/secret.sops.yaml", None, {
+        "vault_discord_music_token": "TOKEN",
+        "vault_discord_music_client_secret": "DISCORD_CLIENT_SECRET",
+        "vault_discord_music_jellyfin_password": "JELLYFIN_PASSWORD",
+    }),
     # A regex for this market's local-news stations (Dispatcharr's setup.py), e.g. "Chicago|WGN".
     (MEDIA / "dispatcharr/app/secret.sops.yaml", MEDIA / "dispatcharr/app/setup-job.yaml", {
         "vault_local_news_match": "LOCAL_NEWS_MATCH",
