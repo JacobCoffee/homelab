@@ -1,0 +1,2 @@
+# The Cinema player ConfigMap requires this image. Flux excludes PNGs by default.
+!/kubernetes/apps/media/discord-music/app/patch.png
