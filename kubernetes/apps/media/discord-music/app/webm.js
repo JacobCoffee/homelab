@@ -2,6 +2,7 @@
 // acceleration disabled. Keep Jellyfin's VOD timeline; only change the bytes this
 // viewer appends to their MediaSource.
 const mime = 'video/webm; codecs="vp8,vorbis"';
+export const WEBM_PRELOAD_S = 15;
 export const supportsWebM = () => Boolean(window.MediaSource?.isTypeSupported(mime));
 
 function segments(text) {
@@ -82,7 +83,7 @@ export function playWebM(video, session, position, onError) {
                 buffer.remove(0, at - 25);
                 return;
             }
-            if (next >= list.length || list[next].start > at + 15) return;
+            if (next >= list.length || list[next].start > at + WEBM_PRELOAD_S) return;
             const segment = list[next];
             const controller = fetching = new AbortController();
             const response = await fetch(`/api/compat/${session}/${segment.path}`, {

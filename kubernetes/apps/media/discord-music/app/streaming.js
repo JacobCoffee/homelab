@@ -9,6 +9,23 @@ function bufferedAhead(video) {
     return 0;
 }
 
+export const HLS_PRELOAD_S = 60;
+
+export function shouldSync(video, { position, paused, duration }, changed, preloadSeconds = HLS_PRELOAD_S) {
+    if (video.seeking || video.readyState < 1) return false;
+    const drift = position - video.currentTime;
+    if (changed || paused) return Math.abs(drift) > 0.15;
+    if (video.readyState < 3 || Math.abs(drift) <= 2) return false;
+    if (drift < 0) return true;
+
+    // A canplay event after a stall doesn't mean we have the room's next
+    // segment. Seeking past the buffer cancels that download on every poll.
+    const ahead = bufferedAhead(video);
+    if (ahead >= drift + Math.min(6, duration - position) - 0.1) return true;
+    // A long disconnect can put the room beyond the entire preload window.
+    return drift + 6 >= preloadSeconds && ahead >= preloadSeconds / 2;
+}
+
 // Only advertise codecs supported by both the browser and the TS demuxer.
 // hls.js cannot demux Dolby Digital Plus, even with a hardware decoder.
 export function supportedCodecs(video, useHls) {

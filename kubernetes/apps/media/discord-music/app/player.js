@@ -1,8 +1,8 @@
 import { DiscordSDK } from '@discord/embedded-app-sdk';
 import Hls from 'hls.js';
-import { playWebM, supportsWebM } from './webm.js';
+import { playWebM, supportsWebM, WEBM_PRELOAD_S } from './webm.js';
 import { createAudience } from './audience.js';
-import { createStreaming, supportedCodecs } from './streaming.js';
+import { createStreaming, HLS_PRELOAD_S, shouldSync, supportedCodecs } from './streaming.js';
 import { createPreferences } from './preferences.js';
 import { createParty } from './party.js';
 import { createEpisodes } from './episodes.js';
@@ -10,7 +10,6 @@ import { createEpisodes } from './episodes.js';
 const CLIENT_ID = '1585017970571354174';
 const STATE_POLL_MS = 1500;
 const CONNECT_POLL_MS = 3000;
-const SEEK_DRIFT_S = 2;
 const SEEK_SCALE = 1000;
 const LIBRARY_DEBOUNCE_MS = 350;
 
@@ -495,7 +494,11 @@ function ensureSource(playSessionId) {
     }
     const src = `/api/video/${playSessionId}/main.m3u8`;
     if (Hls.isSupported()) {
-        hls = new Hls({ lowLatencyMode: false, startPosition: state.position, backBufferLength: 30 });
+        hls = new Hls({
+            lowLatencyMode: false, startPosition: state.position,
+            // Spend the MSE buffer on upcoming video, not already played 4K frames.
+            backBufferLength: 8, maxBufferLength: HLS_PRELOAD_S, maxMaxBufferLength: HLS_PRELOAD_S,
+        });
         hls.on(Hls.Events.ERROR, (_event, data) => {
             if (generation !== sourceGeneration || !data.fatal) return;
             if ([401, 403, 404].includes(data.response?.code)) {
@@ -604,11 +607,7 @@ function syncPlayback(data, firstFrame) {
         el.timeDuration.textContent = formatTime(data.duration);
     }
 
-    const drift = Math.abs((el.video.currentTime || 0) - data.position);
-    // Seeking farther ahead on every poll while stalled cancels the segments
-    // needed to recover. Only an explicit room change can interrupt buffering.
-    if (drift > (changed || data.paused ? 0.15 : SEEK_DRIFT_S) && !el.video.seeking &&
-        el.video.readyState >= (changed || data.paused ? 1 : 3)) {
+    if (shouldSync(el.video, data, changed, compatible ? WEBM_PRELOAD_S : HLS_PRELOAD_S)) {
         el.video.currentTime = data.position;
     }
 

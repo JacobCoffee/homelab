@@ -25,6 +25,14 @@ spec:
   hostnames:
     - cinema.z7x.org
   rules:
+    # Large original-quality segments can outlive Envoy's 15s request limit.
+    - matches:
+        - path: { type: PathPrefix, value: /api/video }
+      timeouts:
+        request: 60s
+      backendRefs:
+        - name: cinema
+          port: 8100
     - matches:
         - path: { type: PathPrefix, value: /api/compat }
       backendRefs:
