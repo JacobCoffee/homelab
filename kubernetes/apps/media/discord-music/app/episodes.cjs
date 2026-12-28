@@ -13,10 +13,10 @@
 // to survive a restart.
 'use strict';
 
-const { buildQuery, DEFAULT_QUALITY } = require('./video.cjs');
+const { buildQuery, streamProfile } = require('./video.cjs');
 
 // How long before the episode's natural end to start warming the next one's
-// Jellyfin transcode job. Wider than the countdown window so the job has a head
+// Jellyfin stream. Wider than the countdown window so the job has a head
 // start by the time playback actually switches.
 const PREBUFFER_WINDOW_S = 45;
 // How long before the natural end the "next episode in Ns" countdown is shown
@@ -24,9 +24,7 @@ const PREBUFFER_WINDOW_S = 45;
 const ADVANCE_WINDOW_S = 12;
 const SEGMENT_TYPES = ['Intro', 'Outro', 'Recap', 'Preview', 'Commercial'];
 // Same manifest-line validation video.cjs applies before trusting a relative URL
-// Jellyfin handed back; the prebuffer walk (master -> main -> first segment) must
-// never fetch something other than the two shapes Jellyfin's dynamic HLS produces.
-const MAIN_PLAYLIST = /^main\.m3u8$/;
+// Jellyfin handed back. Only request a segment from the expected VOD path.
 const SEGMENT = /^hls1\/[\w-]+\/\d+\.ts$/;
 
 // Finds the first non-comment manifest line whose path matches `allowed`, split
@@ -144,13 +142,8 @@ function createEpisodes({ id, position, present, recordAction, jelly, adjacent, 
         pendingMeta.set(room, task);
     }
 
-    // Best-effort: fetches the next episode's metadata, then walks the exact same
-    // master -> main -> first segment path real playback takes (same deviceId,
-    // playSessionId and quality profile a viewer's rendition() would pick), so
-    // Jellyfin's transcode job is already running by the time the switch happens.
-    // A manifest/main.m3u8 request alone doesn't reliably start transcoding on every
-    // Jellyfin build; requesting one small leading segment does, at the cost of
-    // fetching (and discarding) that one segment's bytes.
+    // Prepare only the host's negotiated stream. The first segment starts
+    // Jellyfin's job; fetching the playlist alone doesn't.
     async function warmNext(room, state, nextId) {
         const host = room.host;
         if (!host?.auth || !host.userId) return;
@@ -163,23 +156,18 @@ function createEpisodes({ id, position, present, recordAction, jelly, adjacent, 
         if (!episode || episode.PlayAccess !== 'Full' || !episode.RunTimeTicks) return;
         const tracks = mediaTracks(episode);
         const deviceId = id(), playSessionId = id();
-        const quality = host.quality ?? DEFAULT_QUALITY;
-        const opts = { itemId: nextId, deviceId, playSessionId, audioIndex: tracks.defaultAudio ?? null, subtitleIndex: undefined, quality };
+        const opts = { itemId: nextId, deviceId, playSessionId, ...streamProfile(tracks, { codecs: host.codecs }) };
         try {
-            const master = await jelly(`/Videos/${nextId}/master.m3u8?${buildQuery(opts, 'master')}`, host.auth);
-            if (!master.ok) return;
-            const main = firstTarget(await master.text(), MAIN_PLAYLIST);
-            if (!main) return;
-            const mainRes = await jelly(`/Videos/${nextId}/${main.path}?${buildQuery(opts, 'sub', main.query)}`, host.auth);
+            const mainRes = await jelly(`/Videos/${nextId}/main.m3u8?${buildQuery(opts)}`, host.auth);
             if (!mainRes.ok) return;
             const segment = firstTarget(await mainRes.text(), SEGMENT);
             if (!segment) return;
-            const segRes = await jelly(`/Videos/${nextId}/${segment.path}?${buildQuery(opts, 'sub', segment.query)}`, host.auth);
-            if (segRes.ok) await segRes.arrayBuffer().catch(() => {});
-        } catch { /* warm-up is best-effort; a cold switch still works */ }
+            const segRes = await jelly(`/Videos/${nextId}/${segment.path}?${buildQuery(opts, segment.query)}`, host.auth);
+            if (!segRes.ok) return;
+            await segRes.body?.cancel();
+        } catch { return; }
         if (room.host === host && room.autoplay === state && adjacent(room, 1) === nextId) {
-            state.warm = { itemId: nextId, deviceId, playSessionId, audioIndex: tracks.defaultAudio ?? null, subtitleIndex: undefined,
-                quality, at: Date.now() };
+            state.warm = { ...opts, at: Date.now() };
         }
     }
 

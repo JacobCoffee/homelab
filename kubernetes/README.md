@@ -570,8 +570,10 @@ HelmRelease here.
     Patch prepares the next episode near the end. Anyone can cancel during the countdown.
     Skip buttons need intro or credits markers. Timeline previews use Jellyfin Trickplay
     images when available.
-    **Quality & diagnostics** shows playback stats. Auto adjusts quality for your device
-    and retries stalled streams. You can also choose a fixed limit between 360p and 1080p.
+    **Playback diagnostics** shows the resolution, buffer and dropped frames.
+    Patch keeps the original video and audio when your device can play them.
+    It converts incompatible tracks and burns in image subtitles when selected.
+    Connection speed changes no longer restart the stream.
     The host can check the file, subtitles and first video segment in the sidebar.
     For room-wide issues, check [Patch Cinema in Grafana](https://grafana.z7x.org/d/patch-cinema-stream-diagnostics).
     Prometheus alerts on persistent buffering, missing reports and dropped or failed requests.

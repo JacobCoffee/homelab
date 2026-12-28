@@ -2,7 +2,7 @@ const { createPublicKey, randomBytes, verify } = require('node:crypto');
 const { createServer } = require('node:http');
 const { pipeline } = require('node:stream/promises');
 const { rmSync } = require('node:fs');
-const { stream, RENDITIONS, DEFAULT_QUALITY } = require('./video.cjs');
+const { stream, streamProfile } = require('./video.cjs');
 const { createAudience } = require('./audience.cjs');
 const { createParty } = require('./party.cjs');
 const { createEpisodes } = require('./episodes.cjs');
@@ -212,9 +212,10 @@ function report(room, event) {
     if (!host || room.restoring || !host.playSessionId) return;
     if (event === 'Stopped' && !room.reporting) return;
     const suffix = event ? `/${event}` : '';
+    const profile = room.tracks && streamProfile(room.tracks, host);
     const body = { ItemId: room.selection.itemId, MediaSourceId: room.selection.itemId,
         PlaySessionId: host.playSessionId, PositionTicks: Math.round(seconds * 10000000),
-        IsPaused: room.paused, CanSeek: true, PlayMethod: 'Transcode' };
+        IsPaused: room.paused, CanSeek: true, PlayMethod: profile?.copyVideo && profile.copyAudio ? 'DirectStream' : 'Transcode' };
     const auth = host.auth;
     room.reporting = event !== 'Stopped';
     room.reportAt = Date.now();
@@ -234,37 +235,38 @@ function logout(viewer) {
     viewer.auth = null;
 }
 
-// Keep file paths, codec metadata and the host's language preferences out of room state.
+// Keep paths and the host's language preferences out of room state.
 function mediaTracks(item) {
-    const audio = [], subtitles = [];
+    const audio = [], subtitles = [], audioCodecs = new Map();
     for (const s of item.MediaStreams ?? []) {
         if (!Number.isInteger(s.Index) || s.Index < 0) continue;
         const track = { index: s.Index, language: s.Language, label: s.DisplayTitle || s.Language || `Track ${s.Index}` };
-        if (s.Type === 'Audio') audio.push(track);
+        if (s.Type === 'Audio') {
+            audio.push(track);
+            audioCodecs.set(s.Index, s.Codec?.toLowerCase());
+        }
         if (s.Type === 'Subtitle') subtitles.push({ ...track, text: !!s.IsTextSubtitleStream, external: !!s.IsExternal });
     }
     const preferred = item.MediaStreams?.find(s => s.Type === 'Audio' && s.IsDefault);
-    return { audio, subtitles, defaultAudio: preferred?.Index ?? audio[0]?.index ?? null,
+    const video = item.MediaStreams?.find(s => s.Type === 'Video' && !s.IsAttachedPic);
+    const codec = video?.Codec?.toLowerCase();
+    const tenBit = video?.BitDepth > 8 || /10/.test(video?.Profile);
+    const videoCodec = tenBit && (codec === 'hevc' || codec === 'h264') ? `${codec}10` : codec;
+    return { audio, subtitles, videoCodec, audioCodecs, defaultAudio: preferred?.Index ?? audio[0]?.index ?? null,
         extraction: new Map(), encodings: new Map() };
 }
 
-function burnedSubtitle(room, index) {
-    return room.tracks.subtitles.find(t => t.index === index && !t.text)?.index;
-}
-
-function encodingKey({ audioIndex, subtitleIndex, quality }) {
-    return `${audioIndex}:${subtitleIndex}:${quality}`;
+function encodingKey({ audioIndex, subtitleIndex, copyVideo, copyAudio }) {
+    return `${audioIndex}:${subtitleIndex}:${copyVideo}:${copyAudio}`;
 }
 
 // One Jellyfin HLS job per rendition, not per Discord seat. Use separate upstream
 // IDs: knowing a shared manifest must never grant another viewer's browser session.
 function rendition(room, viewer) {
-    const { defaultAudio, encodings } = room.tracks;
-    const audioIndex = viewer.audioIndex ?? defaultAudio;
-    const subtitleIndex = burnedSubtitle(room, viewer.subtitleIndex);
-    const quality = viewer.quality ?? DEFAULT_QUALITY;
-    const key = encodingKey({ audioIndex, subtitleIndex, quality });
-    if (!encodings.has(key)) encodings.set(key, { audioIndex, subtitleIndex, quality, deviceId: id(), playSessionId: id() });
+    const { encodings } = room.tracks;
+    const profile = streamProfile(room.tracks, viewer);
+    const key = encodingKey(profile);
+    if (!encodings.has(key)) encodings.set(key, { ...profile, deviceId: id(), playSessionId: id() });
     return encodings.get(key);
 }
 
@@ -375,7 +377,7 @@ function snapshot() {
             if (room.host === viewer) hostKey = viewer.key;
             viewers.push({ key: viewer.key, ticket: viewer.ticket, instanceId: viewer.instanceId, deviceId: viewer.deviceId,
                 seen: viewer.seen, userId: viewer.userId ?? null, auth: viewer.auth ?? null,
-                audioIndex: viewer.audioIndex, subtitleIndex: viewer.subtitleIndex, quality: viewer.quality,
+                audioIndex: viewer.audioIndex, subtitleIndex: viewer.subtitleIndex, codecs: viewer.codecs,
                 playSessionId: viewer.playSessionId ?? null });
         }
         list.push({ guild: room.guild, channel: room.channel, selection: room.selection, invite: room.invite, messages: room.messages,
@@ -422,7 +424,7 @@ function restoreRooms() {
             const viewer = { key: saved.key, ticket: saved.ticket, instanceId: saved.instanceId, deviceId: saved.deviceId,
                 seen: Number.isFinite(saved.seen) ? saved.seen : now, auth: saved.auth ?? null,
                 userId: saved.userId ?? null, playSessionId: saved.playSessionId ?? null,
-                audioIndex: saved.audioIndex, subtitleIndex: saved.subtitleIndex, quality: saved.quality,
+                audioIndex: saved.audioIndex, subtitleIndex: saved.subtitleIndex, codecs: saved.codecs,
                 pending: null, connecting: false };
             room.viewers.set(viewer.key, viewer);
             if (entry.hostKey && viewer.key === entry.hostKey) room.host = viewer;
@@ -888,7 +890,7 @@ function state(room, viewer) {
         party: viewer.playSessionId ? party.view(room, viewer) : undefined,
         episodes: viewer.playSessionId ? playback.view(room, viewer) : undefined,
         checks: host && viewer.playSessionId ? preflight(room, server, subtitlePath) : undefined,
-        quality: viewer.quality ?? DEFAULT_QUALITY,
+        delivery: viewer.playSessionId && room.tracks ? streamProfile(room.tracks, viewer) : undefined,
         tracks: viewer.playSessionId && room.tracks ? { audio: room.tracks.audio, subtitles: room.tracks.subtitles,
             subtitleStatus: subtitleStatus(room, viewer),
             audioIndex: viewer.audioIndex ?? room.tracks.defaultAudio, subtitleIndex: viewer.subtitleIndex ?? null } : null,
@@ -932,6 +934,12 @@ listen(async (req, res) => {
     const { selection } = room;
     if (path === '/api/state' && get) {
         const params = new URL(req.url, server).searchParams;
+        const codecs = params.get('codecs') ?? '';
+        if (codecs !== (viewer.codecs ?? []).join(',')) {
+            const before = viewer.playSessionId && room.tracks && encodingKey(streamProfile(room.tracks, viewer));
+            viewer.codecs = codecs.split(',').filter(c => ['hevc', 'hevc10', 'ac3', 'eac3'].includes(c));
+            if (before && before !== encodingKey(streamProfile(room.tracks, viewer))) viewer.playSessionId = id();
+        }
         if (room.host && room.tracks && seat(room, viewer)) audience.sample(room, viewer, params);
         const data = state(room, viewer);
         if (data.authenticated) room.occupiedAt = viewer.seen;
@@ -953,7 +961,7 @@ listen(async (req, res) => {
     if (get && path.startsWith('/api/avatar/')) return audience.avatar(room, path.slice('/api/avatar/'.length), res);
     if (path === '/api/feature' && req.method === 'POST') {
         const body = await json(req);
-        const { action, playSessionId, revision, quality } = body;
+        const { action, playSessionId, revision } = body;
         if (typeof action !== 'string') return reply(res, 400);
         if (!playSessionId || playSessionId !== viewer.playSessionId || revision !== room.revision ||
             viewers.get(viewer.key) !== viewer || !seat(room, viewer)) return reply(res, 409);
@@ -961,12 +969,6 @@ listen(async (req, res) => {
         if (action.startsWith('audience:')) status = audience.action(room, viewer, action, body);
         if (action.startsWith('party:')) status = await party.action(room, viewer, action, body);
         if (action.startsWith('episode:')) status = playback.action(room, viewer, action, body);
-        if (action === 'streaming-quality') {
-            if (!Number.isInteger(quality) || !Object.hasOwn(RENDITIONS, quality)) return reply(res, 400);
-            if (quality !== (viewer.quality ?? DEFAULT_QUALITY)) viewer.playSessionId = id();
-            viewer.quality = quality;
-            status = 200;
-        }
         if (status !== 200) return reply(res, status ?? 400);
         return reply(res, 200, state(room, viewer));
     }
@@ -974,18 +976,18 @@ listen(async (req, res) => {
         const { playSessionId, audioIndex, subtitleIndex } = await json(req);
         if (!playSessionId || playSessionId !== viewer.playSessionId || room.selection !== selection ||
             viewers.get(viewer.key) !== viewer || !seat(room, viewer)) return reply(res, 409);
-        const { audio, subtitles, defaultAudio } = room.tracks;
+        const { audio, subtitles } = room.tracks;
         if ((audioIndex !== null && !audio.some(t => t.index === audioIndex)) ||
             (subtitleIndex !== null && !subtitles.some(t => t.index === subtitleIndex))) return reply(res, 400);
-        // Only burned subtitles and audio switches need a fresh transcode. Never
-        // move the room clock or invalidate another viewer's media URLs.
-        if ((audioIndex ?? defaultAudio) !== (viewer.audioIndex ?? defaultAudio) ||
-            burnedSubtitle(room, subtitleIndex) !== burnedSubtitle(room, viewer.subtitleIndex)) viewer.playSessionId = id();
+        // Text subtitles are a sidecar. Only restart this viewer's stream if
+        // the selected audio or burned-in subtitle actually changed.
+        const before = encodingKey(streamProfile(room.tracks, viewer));
         if (subtitleIndex !== viewer.subtitleIndex && room.tracks.extraction.get(subtitleIndex) === 'failed') {
             room.tracks.extraction.delete(subtitleIndex);
         }
         viewer.audioIndex = audioIndex;
         viewer.subtitleIndex = subtitleIndex;
+        if (before !== encodingKey(streamProfile(room.tracks, viewer))) viewer.playSessionId = id();
         scheduleSave();
         return reply(res, 200, state(room, viewer));
     }

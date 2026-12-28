@@ -28,7 +28,7 @@ function makeDeps(overrides = {}) {
             return 200;
         },
         runVoteTask: (room, task) => task,
-        mediaTracks: () => ({ audio: [], subtitles: [], defaultAudio: 1, encodings: new Map() }),
+        mediaTracks: () => ({ videoCodec: 'hevc10', audioCodecs: new Map([[1, 'eac3']]), subtitles: [], defaultAudio: 1 }),
         ...overrides,
     };
 }
@@ -186,18 +186,15 @@ test('reset: clears autoNext and all per-episode state', () => {
     assert.equal(room.autoplay.itemId, null);
 });
 
-test('tick: prebuffers the next episode by walking master -> main -> first segment with the host quality', async () => {
+test('tick: prebuffers the next episode with original HEVC and only converts unsupported audio', async () => {
     const calls = [];
     const jelly = async (path) => {
         calls.push(path);
         if (path.startsWith('/Items?')) {
             return { ok: true, json: async () => ({ Items: [{ Id: 'ep2', PlayAccess: 'Full', RunTimeTicks: 12000000000, MediaStreams: [] }] }) };
         }
-        if (path.startsWith('/Videos/ep2/master.m3u8?')) {
-            assert.ok(path.includes('MaxWidth=1920') && path.includes('VideoBitrate=6000000'), 'should use the host quality profile');
-            return { ok: true, text: async () => '#EXTM3U\nmain.m3u8?DeviceId=id0&MediaSourceId=ep2&PlaySessionId=id1' };
-        }
         if (path.startsWith('/Videos/ep2/main.m3u8?')) {
+            assert.ok(path.includes('VideoCodec=copy') && path.includes('AudioCodec=aac'));
             return { ok: true, text: async () => '#EXTM3U\nhls1/abc-123/0.ts?StartTimeTicks=0' };
         }
         if (path.startsWith('/Videos/ep2/hls1/abc-123/0.ts?')) {
@@ -207,13 +204,13 @@ test('tick: prebuffers the next episode by walking master -> main -> first segme
     };
     const episodes = createEpisodes(makeDeps({ jelly }));
     const room = makeRoom({ position: 1159 }); // 41s left: inside the 45s prebuffer window
-    room.host.quality = 1080;
+    room.host.codecs = ['hevc10'];
     episodes.tick(room);
     for (let i = 0; i < 20 && !room.autoplay?.warm; i++) await new Promise(resolve => setTimeout(resolve, 0));
     assert.ok(room.autoplay.warm);
     assert.equal(room.autoplay.warm.itemId, 'ep2');
-    assert.equal(room.autoplay.warm.quality, 1080);
-    assert.ok(calls.some(p => p.includes('hls1/abc-123/0.ts')));
+    const segment = calls.find(p => p.includes('hls1/abc-123/0.ts'));
+    assert.ok(segment.includes('VideoCodec=copy') && segment.includes('AudioCodec=aac'));
     assert.equal(episodes.getWarm(room, 'ep2').deviceId, room.autoplay.warm.deviceId);
 });
 

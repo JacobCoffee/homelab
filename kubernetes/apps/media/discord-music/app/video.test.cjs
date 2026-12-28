@@ -1,52 +1,62 @@
-// Deterministic unit tests for video.cjs's quality-ladder query building.
-// Run with: node video.test.cjs
 'use strict';
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { buildQuery, RENDITIONS, DEFAULT_QUALITY } = require('./video.cjs');
+const { buildQuery, streamProfile } = require('./video.cjs');
 
-const baseOpts = { itemId: 'item-1', deviceId: 'device-1', playSessionId: 'session-1' };
+const tracks = {
+    videoCodec: 'hevc10', defaultAudio: 2,
+    audioCodecs: new Map([[2, 'eac3'], [3, 'aac']]),
+    subtitles: [{ index: 4, text: true }, { index: 5, text: false }],
+};
+const base = { itemId: 'item-1', deviceId: 'device-1', playSessionId: 'session-1' };
+function request(viewer, incoming, source = tracks) {
+    return buildQuery({ ...base, ...streamProfile(source, viewer) }, incoming);
+}
 
-test('buildQuery maps a known quality to its rendition triple', () => {
-    const params = buildQuery({ ...baseOpts, quality: 360 }, 'master');
-    assert.equal(params.get('MaxWidth'), String(RENDITIONS[360].maxWidth));
-    assert.equal(params.get('MaxHeight'), String(RENDITIONS[360].maxHeight));
-    assert.equal(params.get('VideoBitrate'), RENDITIONS[360].videoBitrate);
-});
-
-test('buildQuery falls back to DEFAULT_QUALITY for a missing or unknown quality', () => {
-    const missing = buildQuery({ ...baseOpts }, 'master');
-    const unknown = buildQuery({ ...baseOpts, quality: 2160 }, 'master');
-    for (const params of [missing, unknown]) {
-        assert.equal(params.get('MaxWidth'), String(RENDITIONS[DEFAULT_QUALITY].maxWidth));
-        assert.equal(params.get('MaxHeight'), String(RENDITIONS[DEFAULT_QUALITY].maxHeight));
-        assert.equal(params.get('VideoBitrate'), RENDITIONS[DEFAULT_QUALITY].videoBitrate);
+test('compatible video and audio stay at source resolution, bitrate and channel count', () => {
+    for (const params of [request({ codecs: ['hevc10', 'eac3'] }),
+        request({ audioIndex: 3 }, '', { ...tracks, videoCodec: 'h264' })]) {
+        assert.equal(params.get('VideoCodec'), 'copy');
+        assert.equal(params.get('AudioCodec'), 'copy');
+        for (const key of ['MaxWidth', 'MaxHeight', 'VideoBitrate', 'AudioBitrate', 'TranscodingMaxAudioChannels']) {
+            assert.equal(params.has(key), false);
+        }
     }
 });
 
-test('buildQuery preserves the previous fixed 720p default exactly', () => {
-    // Regression guard: rooms/viewers without a stored preference must see identical
-    // behavior to the pre-ABR hardcoded 1280x720 / 3.2Mbps transcode.
-    const params = buildQuery(baseOpts, 'master');
-    assert.equal(params.get('MaxWidth'), '1280');
-    assert.equal(params.get('MaxHeight'), '720');
-    assert.equal(params.get('VideoBitrate'), '3200000');
-});
-
-test('buildQuery still passes through only allow-listed sub-playlist params', () => {
-    const params = buildQuery({ ...baseOpts, quality: 1080 }, 'sub',
-        'VideoStreamIndex=0&Tag=abc&EvilParam=1');
-    assert.equal(params.get('VideoStreamIndex'), '0');
-    assert.equal(params.get('Tag'), 'abc');
-    assert.equal(params.get('EvilParam'), null);
-    assert.equal(params.get('MaxHeight'), String(RENDITIONS[1080].maxHeight));
-});
-
-test('buildQuery sets AudioStreamIndex and subtitle burn-in params when provided', () => {
-    const params = buildQuery({ ...baseOpts, quality: 480, audioIndex: 2, subtitleIndex: 3 }, 'master');
+test('HEVC Main 10 with unsupported Dolby audio converts only audio; text captions leave video intact', () => {
+    const params = request({ codecs: ['hevc10'], subtitleIndex: 4 });
+    assert.equal(params.get('VideoCodec'), 'copy');
+    assert.equal(params.get('AudioCodec'), 'aac');
     assert.equal(params.get('AudioStreamIndex'), '2');
-    assert.equal(params.get('SubtitleStreamIndex'), '3');
-    assert.equal(params.get('SubtitleMethod'), 'Encode');
+    assert.equal(params.has('SubtitleMethod'), false);
+});
+
+test('8-bit HEVC support does not imply Main 10 support, and compatible audio is preserved', () => {
+    const params = request({ codecs: ['hevc'], audioIndex: 3 });
+    assert.equal(params.get('VideoCodec'), 'h264');
     assert.equal(params.get('AllowVideoStreamCopy'), 'false');
+    assert.equal(params.get('AudioCodec'), 'copy');
+    assert.equal(params.get('AudioStreamIndex'), '3');
+});
+
+test('image subtitles force burn-in only for the viewer who selected them', () => {
+    const params = request({ codecs: ['hevc10'], subtitleIndex: 5 });
+    assert.equal(params.get('SubtitleStreamIndex'), '5');
+    assert.equal(params.get('SubtitleMethod'), 'Encode');
+    assert.equal(params.get('VideoCodec'), 'h264');
+    assert.equal(request({ codecs: ['hevc10'] }).get('VideoCodec'), 'copy');
+});
+
+test('segment parameters cannot change the negotiated codecs, limits or upstream identity', () => {
+    const params = request({ codecs: ['hevc10'] },
+        'VideoStreamIndex=1&Tag=abc&VideoCodec=h264&VideoBitrate=500&AudioCodec=copy&DeviceId=other&api_key=bad');
+    assert.equal(params.get('VideoStreamIndex'), '1');
+    assert.equal(params.get('Tag'), 'abc');
+    assert.equal(params.get('VideoCodec'), 'copy');
+    assert.equal(params.get('AudioCodec'), 'aac');
+    assert.equal(params.has('VideoBitrate'), false);
+    assert.equal(params.get('DeviceId'), base.deviceId);
+    assert.equal(params.has('api_key'), false);
 });
