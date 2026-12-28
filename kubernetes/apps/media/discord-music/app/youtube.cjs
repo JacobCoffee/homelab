@@ -8,21 +8,36 @@ const secret = () => randomBytes(16).toString('hex');
 const videoId = /^[A-Za-z0-9_-]{11}$/;
 const snowflake = value => typeof value === 'string' && /^\d{1,20}$/.test(value);
 
-// Never request the submitted URL. Extract one video and an optional start time,
-// then use a fixed oEmbed origin. Playlists and tracking parameters stay behind.
-function parseVideo(input) {
-    if (typeof input !== 'string' || input.length > 2048) return null;
-    const text = input.trim();
-    const url = URL.parse(/^https?:\/\//i.test(text) ? text : `https://${text}`);
-    if (!url || url.username || url.password || url.port) return null;
+function videoKey(url) {
+    if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port) return null;
     const { hostname, pathname, searchParams } = url;
     let key;
     if (/^(www\.)?youtu\.be$/.test(hostname)) key = pathname.slice(1);
     else if (/^((www|m|music)\.)?youtube\.com$/.test(hostname)) {
         key = pathname === '/watch' ? searchParams.get('v') : /^\/(?:shorts|embed|live)\/([^/]+)\/?$/.exec(pathname)?.[1];
     } else if (/^(www\.)?youtube-nocookie\.com$/.test(hostname)) key = /^\/embed\/([^/]+)$/.exec(pathname)?.[1];
-    if (!videoId.test(key)) return null;
-    const time = searchParams.get('t') ?? searchParams.get('start') ?? new URLSearchParams(url.hash.slice(1)).get('t');
+    return videoId.test(key) ? key : null;
+}
+
+// YouTube adds a personalized Mix to watch links. For voice playback only,
+// use the selected video rather than attempting to import the listener's radio.
+function voiceQuery(query) {
+    if (typeof query !== 'string' || !query.includes('list=RD')) return query;
+    const url = URL.parse(query);
+    if (!url?.searchParams.get('list')?.startsWith('RD')) return query;
+    const key = videoKey(url);
+    return key ? `https://www.youtube.com/watch?v=${key}` : query;
+}
+
+// Never request the submitted URL. Extract one video and an optional start time,
+// then use a fixed oEmbed origin. Playlists and tracking parameters stay behind.
+function parseVideo(input) {
+    if (typeof input !== 'string' || input.length > 2048) return null;
+    const text = input.trim();
+    const url = URL.parse(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+    const key = videoKey(url);
+    if (!key) return null;
+    const time = url.searchParams.get('t') ?? url.searchParams.get('start') ?? new URLSearchParams(url.hash.slice(1)).get('t');
     const parts = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(time || '');
     const start = parts ? Number(parts[1] || 0) * 3600 + Number(parts[2] || 0) * 60 + Number(parts[3] || 0) : 0;
     return { videoId: key, start: start <= 86400 ? start : 0 };
@@ -286,4 +301,4 @@ function createYouTube({ changed, roster = voiceMembers, resolve = resolveVideo,
     return { privateRequest, request, screenings, snapshot, restore, has: key => Boolean(rooms.has(key) && tick(rooms.get(key))) };
 }
 
-module.exports = { createYouTube, resolveVideo, parseVideo };
+module.exports = { createYouTube, resolveVideo, parseVideo, voiceQuery };

@@ -475,7 +475,9 @@ HelmRelease here.
 - **Patch (`apps/media/discord-music`):** [Elite Music](https://github.com/ThatGuyJacobee/Elite-Music/releases/tag/v1.10.2)
   joins your voice channel. `/play music:<Spotify track URL>` looks up the song, tries Jellyfin
   first, then YouTube. It doesn't stream Spotify audio or need a Spotify login. The fallback
-  can miss or pick another recording. `/jellyfin play music:<title>` searches only your library
+  can miss or pick another recording. For a YouTube Mix link, `/play` queues only the
+  selected video. Regular playlist links still queue the playlist.
+  `/jellyfin play music:<title>` searches only your library
   (tracks, albums and playlists).
   - **Downloads:** Create one ordinary **Media Curator** role in each participating Discord
     server and assign it to trusted members. It needs no Discord permissions. Only servers

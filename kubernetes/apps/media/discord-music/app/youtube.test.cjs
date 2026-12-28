@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { parseVideo, createYouTube } = require('./youtube.cjs');
+const { parseVideo, createYouTube, voiceQuery } = require('./youtube.cjs');
 
 const first = { videoId: 'jNQXAC9IVRw', title: 'Me at the zoo', author: 'jawed', start: 3 };
 const second = { videoId: 'abcdefghijk', title: 'Second', author: 'Channel', start: 0 };
@@ -36,6 +36,19 @@ test('links identify a single video, preserve timestamps and never accept lookal
     for (const link of ['https://youtu.be.invalid/jNQXAC9IVRw', 'https://youtube.com@evil.org/watch?v=jNQXAC9IVRw',
         'https://127.0.0.1/shorts/jNQXAC9IVRw', 'youtube.com/playlist?list=foo', 'youtu.be/short', 'youtu.be/jNQXAC9IVRw/extra']) {
         assert.equal(parseVideo(link), null);
+    }
+});
+
+test('voice plays the selected video from a Mix without changing regular playlists or searches', () => {
+    const watch = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
+    for (const link of [`${watch}&list=RDjNQXAC9IVRw&start_radio=1`,
+        'https://youtu.be/jNQXAC9IVRw?list=RDMM', 'https://music.youtube.com/watch?list=RDMM&v=jNQXAC9IVRw']) {
+        assert.equal(voiceQuery(link), watch);
+    }
+    for (const query of [`${watch}&list=PLabc123&index=2`, 'https://www.youtube.com/playlist?list=RDMM',
+        'https://example.org/watch?v=jNQXAC9IVRw&list=RDMM', 'https://youtube.com/watch?v=bad&list=RDMM',
+        'https://youtu.be/jNQXAC9IVRw?t=6', 'song title list=RDMM']) {
+        assert.equal(voiceQuery(query), query);
     }
 });
 

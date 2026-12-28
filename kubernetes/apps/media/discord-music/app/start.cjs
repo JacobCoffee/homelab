@@ -115,6 +115,13 @@ function voiceProblem(interaction) {
 // out. Let Elite's existing playback error handler reply instead of claiming success.
 function guardPlayback() {
     const load = require('node:module').createRequire('/elite-music/index.js');
+    // discord-player classifies any YouTube URL with a list parameter as a
+    // playlist before the extractor sees it. Normalize Mix links at that boundary.
+    const { voiceQuery } = require('./youtube.cjs');
+    const { QueryResolver } = load('discord-player');
+    const resolve = QueryResolver.resolve;
+    QueryResolver.resolve = (query, fallback) => resolve(voiceQuery(query), fallback);
+
     const { entersState, VoiceConnectionStatus, AudioPlayerStatus } = load('discord-voip');
     const guards = load('./utils/interactionGuards');
     const sameChannel = guards.ensureSameVoiceChannel;
