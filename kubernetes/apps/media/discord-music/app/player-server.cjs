@@ -11,6 +11,9 @@ const assets = new Map([
         .map(name => readFileSync(`${__dirname}/${name}.css`)))]],
     ['/patch.png', ['image/png', readFileSync(`${__dirname}/patch.png`)]],
     ['/player.js', ['text/javascript', readFileSync('dist/player.js')]],
+    ['/youtube', ['text/html; charset=utf-8', readFileSync(`${__dirname}/youtube.html`)]],
+    ['/youtube.js', ['text/javascript', readFileSync(`${__dirname}/youtube.js`)]],
+    ['/youtube.css', ['text/css', readFileSync(`${__dirname}/youtube.css`)]],
 ]);
 
 createServer((req, res) => {
@@ -31,6 +34,12 @@ createServer((req, res) => {
     const asset = assets.get(path);
     if (!asset) return res.writeHead(404).end();
     const [type, content] = asset;
+    if (path === '/youtube') {
+        res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+        res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; " +
+            "object-src 'none'; script-src 'self' https://www.youtube.com https://s.ytimg.com; " +
+            "frame-src https://www.youtube.com https://www.youtube-nocookie.com; img-src 'self' https://i.ytimg.com");
+    }
     res.writeHead(200, { 'Content-Type': type, 'Content-Length': content.length });
     res.end(req.method === 'HEAD' ? undefined : content);
 }).listen(8101);

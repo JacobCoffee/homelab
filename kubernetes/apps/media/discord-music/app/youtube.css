@@ -1,0 +1,158 @@
+/* Keep the room controls outside the YouTube embed, including in fullscreen.
+   The IFrame API replaces the target itself, rather than adding a child. */
+.video-wrap {
+  display: grid;
+  grid-template-rows: minmax(200px, 1fr) auto;
+  min-height: 0;
+}
+
+#yt-target {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 200px;
+  border: 0;
+}
+
+.controls {
+  position: static;
+  background: #0c1020;
+  padding-block: 6px 10px;
+}
+
+.controls__row { gap: 6px; }
+.controls__scrub { gap: 0; }
+.controls__title { font-weight: 600; }
+.hud__viewers { cursor: default; }
+.yt-notice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 0.85rem;
+}
+
+.yt-notice:not(:has(:not([hidden]))) { display: none; }
+#unmute-btn { padding: 7px 14px; font-size: 0.85rem; }
+#yt-block { color: var(--orange); }
+.info-panel__body { text-align: left; overflow-wrap: anywhere; }
+.info-panel__body .meta { font-size: 0.88rem; }
+.info-panel__body .role:empty { display: none; }
+.yt-up-next {
+  border-top: 1px solid rgba(100, 229, 205, 0.2);
+  margin-top: 12px;
+  padding-top: 16px;
+}
+
+.yt-up-next h2 { margin: 0 0 12px; font-size: 1rem; }
+#end-btn { margin-top: auto; align-self: flex-start; }
+:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+@media (max-width: 520px) {
+  .cinema:has(.info-panel:not([hidden])) { grid-template-rows: minmax(356px, 1fr) auto; }
+  .volume { display: none; }
+  .controls__row { gap: 2px; }
+  .ctrl-btn { width: 42px; height: 42px; }
+  .brand__name { display: inline; font-size: 0.92rem; }
+  .hud { padding-inline: 12px; }
+}
+
+@media (max-height: 380px) {
+  .controls { padding-block: 2px; gap: 0; }
+  .controls__time { display: none; }
+  .volume { display: none; }
+}
+
+/* ---------- Queue ---------- */
+
+.yt-queue__form {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.yt-queue__form input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(100, 229, 205, 0.08);
+  border: 1px solid rgba(100, 229, 205, 0.3);
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: var(--ivory);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.yt-queue__form input::placeholder {
+  color: #bce1eb;
+  opacity: 1;
+}
+
+.yt-queue__form input:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 1px;
+}
+
+.yt-queue__form .btn {
+  padding: 8px 16px;
+  font-size: 0.85rem;
+  flex: none;
+}
+
+.yt-queue__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.yt-queue__list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 1px solid rgba(100, 229, 205, 0.1);
+}
+
+.yt-queue__list li:first-child {
+  border-top: none;
+}
+
+.yt-queue__index {
+  flex: none;
+  width: 1.4em;
+  text-align: right;
+  color: rgba(246, 243, 234, 0.75);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.yt-queue__title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.yt-queue__title span:first-child {
+  font-size: 0.85rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.yt-queue__title small {
+  color: rgba(246, 243, 234, 0.55);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.yt-queue__empty {
+  margin: 0;
+  color: rgba(246, 243, 234, 0.55);
+  font-size: 0.85rem;
+}

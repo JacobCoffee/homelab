@@ -9,6 +9,7 @@ const { createEpisodes } = require('./episodes.cjs');
 const { createMetrics } = require('./metrics.cjs');
 const { preflight } = require('./preflight.cjs');
 const recovery = require('./recovery.cjs');
+const { createYouTube } = require('./youtube.cjs');
 const vote = require('./vote.cjs');
 
 const server = process.env.JELLYFIN_URL || 'http://jellyfin.media.svc.cluster.local:8096';
@@ -20,6 +21,7 @@ const publicKey = createPublicKey({ format: 'jwk', key: {
     kty: 'OKP', crv: 'Ed25519', x: Buffer.from(process.env.DISCORD_PUBLIC_KEY, 'hex').toString('base64url'),
 } });
 const rooms = new Map();
+const youtube = createYouTube({ changed: scheduleSave });
 const id = () => randomBytes(16).toString('hex');
 const snowflake = value => typeof value === 'string' && /^\d{1,20}$/.test(value);
 const clientId = '1585017970571354174';
@@ -385,7 +387,7 @@ function snapshot() {
             poll: room.poll && { ...room.poll, votes: [...room.poll.votes] }, upNext: room.upNext, voted: room.voted,
             episodes: room.episodes ?? null, reloadId: room.reloadId ?? null, reporting: room.reporting, hostKey, viewers });
     }
-    return { version: 1, savedAt: Date.now(), rooms: list };
+    return { version: 1, savedAt: Date.now(), rooms: list, youtube: youtube.snapshot() };
 }
 
 // Rebuilds the room map from the last snapshot. The anchor is reset to "now" so a
@@ -394,6 +396,7 @@ function snapshot() {
 function restoreRooms() {
     const saved = recovery.loadSnapshot(stateDir, stateKey);
     if (saved?.version !== 1) return;
+    youtube.restore(saved.youtube);
     const now = Date.now();
     for (const entry of saved.rooms) {
         if (entry.resumeUntil ? now >= entry.resumeUntil : now - entry.seen >= 600000) continue;
@@ -520,13 +523,23 @@ listen(async (req, res) => {
                 screening.push({ guild: room.guild, channel: room.channel, title: room.selection.title, episode: room.selection.episode ?? null });
             }
         }
+        for (const entry of youtube.screenings()) {
+            if (req.url === '/screenings') screening.push(entry);
+            else if (entry.live) screening.push({ guild: entry.guild, channel: entry.channel, title: entry.title, episode: null });
+        }
         return reply(res, 200, screening);
     }
-    const { guild, channel, selection, invite, message } = await json(req);
+    const body = await json(req);
+    const { guild, channel, selection, invite, message } = body;
     if (!snowflake(guild) || !snowflake(channel)) return reply(res, 400);
     const key = `${guild}:${channel}`;
     let current = rooms.get(key);
     if (current && expireScreening(current)) current = null;
+    if (req.url.startsWith('/youtube/')) {
+        if (current && req.url === '/youtube/rooms') return reply(res, 409);
+        return reply(res, ...youtube.privateRequest(req.url, key, body));
+    }
+    if (req.url === '/rooms' && youtube.has(key)) return reply(res, 409);
     if (req.url === '/launch') return reply(res, current && current.invite === invite ? 200 : 404);
     if (req.url === '/invite') {
         if (!current || current.invite !== invite) return reply(res, 404);
@@ -889,6 +902,12 @@ listen(async (req, res) => {
     const path = req.url.split('?', 1)[0];
     const get = req.method === 'GET' || req.method === 'HEAD';
     if (get && path === '/healthz') return reply(res, 200);
+    if (path.startsWith('/api/youtube/')) {
+        // Never use an Activity cookie or forward these browser tokens to Jellyfin.
+        const token = /^Bearer ([a-f0-9]{32})$/.exec(req.headers.authorization)?.[1];
+        const body = req.method === 'POST' ? await json(req) : {};
+        return reply(res, ...await youtube.request(path, req.method, token, body));
+    }
     const signed = identity(req.headers);
     if (!signed && req.headers['x-discord-proxy-payload']) return reply(res, 401);
     if (path === '/api/session' && req.method === 'POST') {

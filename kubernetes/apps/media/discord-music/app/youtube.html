@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#13182d" />
+  <title>Patch Cinema &middot; YouTube</title>
+  <link rel="icon" href="/patch.png" />
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/youtube.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="hud">
+      <div class="brand">
+        <img src="/patch.png" alt="" class="brand__mark" width="36" height="36" />
+        <span class="brand__name">Patch Cinema</span>
+      </div>
+      <span class="hud__viewers" id="viewers" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c-5.5 0-9.8 4.1-11 7 1.2 2.9 5.5 7 11 7s9.8-4.1 11-7c-1.2-2.9-5.5-7-11-7zm0 11.5A4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 0 1 0 9zm0-7A2.5 2.5 0 1 0 12 14a2.5 2.5 0 0 0 0-4.5z"/></svg>
+        <span id="viewer-count">0</span> watching
+      </span>
+    </header>
+
+    <main class="stage">
+      <section class="screen is-active" data-screen="loading">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>Connecting to the room&hellip;</p>
+      </section>
+
+      <section class="screen" data-screen="invalid">
+        <img src="/patch.png" alt="Patch" class="screen__mark" />
+        <h1>You&rsquo;re not connected to a screening</h1>
+        <p>If the party is still running, join the Discord voice channel and click <strong>Watch Together</strong> for a new private link.</p>
+      </section>
+
+      <section class="screen" data-screen="denied">
+        <img src="/patch.png" alt="Patch" class="screen__mark" />
+        <h1>Patch can&rsquo;t let you in</h1>
+        <p>You don&rsquo;t have access to this screening. Ask the host to check who&rsquo;s allowed in.</p>
+      </section>
+
+      <section class="screen" data-screen="ended">
+        <img src="/patch.png" alt="Patch" class="screen__mark" />
+        <h1>This screening has ended</h1>
+        <p>Start a new one from the voice channel whenever you&rsquo;re ready.</p>
+      </section>
+
+      <section class="screen" data-screen="error">
+        <img src="/patch.png" alt="Patch" class="screen__mark" />
+        <h1>Lost the signal</h1>
+        <p id="error-detail">Patch couldn&rsquo;t reach the room for a moment.</p>
+        <button type="button" class="btn btn--accent" id="retry-btn">Try again</button>
+      </section>
+
+      <section class="screen" data-screen="player">
+        <div class="cinema">
+          <div class="video-wrap" id="video-wrap" tabindex="0">
+            <div id="yt-target"></div>
+
+            <div class="controls" id="controls">
+              <div class="yt-notice" role="status">
+                <span id="yt-block" hidden></span>
+                <span id="buffering" hidden>Buffering&hellip;</span>
+                <button type="button" class="btn btn--accent" id="unmute-btn" hidden>Turn on sound</button>
+              </div>
+              <div class="controls__scrub">
+                <input type="range" id="seek" class="seek" min="0" max="1000" step="1" value="0" aria-label="Seek position" />
+                <div class="controls__time">
+                  <span id="time-current">0:00</span>
+                  <span id="time-duration">0:00</span>
+                </div>
+              </div>
+              <div class="controls__row">
+                <button type="button" class="ctrl-btn" id="play-btn" aria-label="Play" aria-pressed="false">
+                  <svg class="icon icon--play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                  <svg class="icon icon--pause" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+                </button>
+                <button type="button" class="ctrl-btn" id="mute-btn" aria-label="Mute">
+                  <svg class="icon icon--vol" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h4l5 5V5L7 10H3z"/></svg>
+                  <svg class="icon icon--muted" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M2 10v4h4l5 5V5L6 10H2z"/><path d="m15 9 6 6m0-6-6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                </button>
+                <input type="range" id="volume" class="volume" min="0" max="1" step="0.01" value="1" aria-label="Volume" />
+                <span class="controls__title" id="now-playing"></span>
+                <button type="button" class="ctrl-btn" id="next-btn" aria-label="Skip to next video" title="Skip to next" hidden>
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5h2v14h-2zM5 5l11 7-11 7z"/></svg>
+                </button>
+                <button type="button" class="ctrl-btn" id="details-btn" aria-controls="info-panel" aria-expanded="true" aria-label="Hide details" title="Hide details">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM15 4v16"/></svg>
+                </button>
+                <button type="button" class="ctrl-btn" id="fullscreen-btn" aria-label="Fullscreen">
+                  <svg class="icon enter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/></svg>
+                  <svg class="icon exit-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h3V5h2v5H5zm9-3h2v3h3v2h-5zm-9 9h5v5H8v-3H5zm9 0h5v2h-3v3h-2z"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <aside class="info-panel" id="info-panel">
+            <div class="info-panel__body">
+              <h1 id="info-title">&mdash;</h1>
+              <p class="meta" id="info-meta"></p>
+              <p class="role" id="role"></p>
+
+              <section class="yt-up-next">
+                <h2>Up next</h2>
+                <div id="yt-queue">
+                  <form id="queue-form" class="yt-queue__form">
+                    <input type="text" inputmode="url" id="queue-url" placeholder="Paste a YouTube link" aria-label="YouTube link" maxlength="2048" required />
+                    <button type="submit" class="btn btn--accent">Add</button>
+                  </form>
+                  <ol class="yt-queue__list" id="queue-list" aria-label="Up next"></ol>
+                  <p class="yt-queue__empty" id="queue-empty">Nothing queued yet.</p>
+                </div>
+              </section>
+
+              <button type="button" class="text-btn" id="end-btn" hidden>End screening</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  </div>
+
+  <script type="module" src="/youtube.js"></script>
+</body>
+</html>

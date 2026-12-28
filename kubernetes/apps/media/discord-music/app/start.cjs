@@ -30,6 +30,15 @@ function serve({ User, AccessToken }) {
         }
         // Loopback only. Cinema checks verified accounts against the live roster;
         // neither the roster nor the bot token goes to the browser.
+        const voice = url.pathname.match(/^\/voice\/(\d{1,20})\/(\d{1,20})$/);
+        if (voice) {
+            const client = global.client;
+            if (!client?.isReady()) return res.writeHead(503).end();
+            const guild = client.guilds.cache.get(voice[1]);
+            if (guild && !guild.available) return res.writeHead(503).end();
+            const members = guild?.voiceStates.cache.filter(state => state.channelId === voice[2]).map(state => state.id);
+            return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(members ?? []));
+        }
         const activity = url.pathname.match(/^\/activity\/(i-\d{1,20}-gc-(\d{1,20})-(\d{1,20}))$/);
         if (activity) {
             const client = global.client;

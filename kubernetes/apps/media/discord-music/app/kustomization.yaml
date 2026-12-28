@@ -25,6 +25,7 @@ configMapGenerator:
       - ./audiobook.js
       - ./audiobook-library.cjs
       - ./cinema.cjs
+      - ./youtube.cjs
       - ./metrics.cjs
       - ./audience.cjs
       - ./preflight.cjs
@@ -40,6 +41,9 @@ configMapGenerator:
       - ./compatibility.cjs
       - ./webm.js
       - ./index.html
+      - ./youtube.html
+      - ./youtube.css
+      - ./youtube.js
       - ./style.css
       - ./player.js
       - ./audience.js

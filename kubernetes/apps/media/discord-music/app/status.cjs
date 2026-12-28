@@ -20,8 +20,9 @@ function screenings() {
     });
 }
 
-function label({ title, episode }) {
-    return episode ? `${title} · ${episode}` : title;
+function label(room) {
+    if (room.youtube) return room.author ? `${room.title} · ${room.author}` : room.title;
+    return room.episode ? `${room.title} · ${room.episode}` : room.title;
 }
 
 function streaming(icon, title) {
@@ -61,7 +62,7 @@ function configure(client, player, { ActivityType, Routes }, updateInvites) {
         await updateInvites(all);
         if (!client.config?.presence) return;
         const current = new Map();
-        for (const room of rooms) current.set(room.channel, streaming('🎬', label(room)));
+        for (const room of rooms) current.set(room.channel, streaming(room.youtube ? '📺' : '🎬', label(room)));
         let firstTrack;
         for (const queue of player.nodes.cache.values()) {
             if (!queue.isPlaying() || !queue.currentTrack) continue;

@@ -507,6 +507,13 @@ HelmRelease here.
     join the voice channel and press **Watch Together**. Discord requires a click to launch.
     Patch needs **Send Polls**, **Create Events**, **Manage Channels**, and permission to
     post in Events and voice chat.
+  - For YouTube, run `/watch youtube url:<link>` in your voice channel's chat. Everyone
+    clicks **Watch Together** and opens their own private link within two minutes.
+    Stay in voice while watching in the browser. No Jellyfin account required.
+    Anyone can pause, resume, seek or add another video with the same command.
+    The host can skip to the next video or end the room. If the host leaves for
+    45 seconds, another viewer takes over. YouTube must allow embedded playback.
+
   `/watch movie` and `/watch tv` post an invite to the current channel without sending a ping.
   Pick a title from the suggestions and, for TV, enter the season and episode (season 0 for
   specials). Everyone uses the same player. Discord carries

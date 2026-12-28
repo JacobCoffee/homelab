@@ -4,8 +4,10 @@ const { randomBytes } = require('node:crypto');
 const { request } = require('node:http');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { SlashCommandBuilder, EmbedBuilder, ButtonBuilder, ButtonStyle, ActionRowBuilder, escapeMarkdown } = require('discord.js');
+const { resolveVideo } = require('/script/youtube.cjs');
 
 const publicServer = 'https://media.z7x.org';
+const youtubePublic = 'https://cinema.z7x.org';
 const rooms = '/Moonfin/WatchParty/Rooms';
 const waiting = new Set();
 let api;
@@ -25,6 +27,8 @@ for (const [name, label] of [['movie', 'movie'], ['tv', 'TV show']]) {
                 { name: 'Jellyfin Web (SyncPlay)', value: 'web' }, { name: 'Moonfin', value: 'moonfin' }));
     });
 }
+data.addSubcommand(sub => sub.setName('youtube').setDescription('Watch a YouTube video with Patch')
+    .addStringOption(o => o.setName('url').setDescription('YouTube video URL').setRequired(true)));
 
 function cinema(interaction, path, body) {
     return new Promise((resolve, reject) => {
@@ -34,13 +38,37 @@ function cinema(interaction, path, body) {
             res.on('data', chunk => { data += chunk; });
             res.on('error', reject);
             res.on('end', () => {
-                try { resolve({ status: res.statusCode, ...JSON.parse(data || '{}') }); }
+                try { resolve({ ...JSON.parse(data || '{}'), httpStatus: res.statusCode }); }
                 catch (error) { reject(error); }
             });
         });
         req.on('error', reject);
         req.end(JSON.stringify({ guild: interaction.guildId, channel: interaction.channelId, ...body }));
     });
+}
+
+// The dedicated button never carries a URL or token; only an opaque invite id.
+async function launchYoutube(interaction) {
+    const voice = interaction.guild?.voiceStates.cache.get(interaction.user.id);
+    if (voice?.channelId !== interaction.channelId) {
+        return interaction.reply({ content: 'Join this voice channel first, then click Watch Together.', ephemeral: true });
+    }
+    const invite = interaction.customId.slice('youtube:'.length);
+    try {
+        const result = await cinema(interaction, '/youtube/ticket', { invite, user: interaction.user.id });
+        if (result.httpStatus === 404) return interaction.reply({ content: 'This invite expired or was replaced. Use the latest Watch Together button.', ephemeral: true });
+        if (result.httpStatus !== 200 || !result.ticket) throw new Error('Cinema unavailable');
+        const link = new ButtonBuilder().setStyle(ButtonStyle.Link)
+            .setURL(`${youtubePublic}/youtube#${result.ticket}`).setLabel('Open in browser');
+        await interaction.reply({ ephemeral: true, content: 'Stay in voice and open your private link within two minutes. It works once.',
+            components: [new ActionRowBuilder().addComponents(link)] });
+    } catch (error) {
+        // Never log the ticket or the invite URL, only the failure stage.
+        console.warn('YouTube launch failed:', error.code ?? error.name, error.status ?? '');
+        if (interaction.replied || interaction.deferred || error.code === 10062 || error.code === 40060) return;
+        await interaction.reply({ ephemeral: true, content: 'Patch is reconnecting. Try again in a few seconds.' })
+            .catch(() => console.warn('YouTube launch reply failed'));
+    }
 }
 
 async function launch(interaction) {
@@ -50,9 +78,9 @@ async function launch(interaction) {
     }
     let stage = 'screening';
     try {
-        const { status } = await cinema(interaction, '/launch', { invite: interaction.customId.slice('cinema:'.length) });
-        if (status === 404) return interaction.reply({ content: 'This invite expired or was replaced. Use the latest Watch Together button.', ephemeral: true });
-        if (status !== 200) throw new Error('Cinema unavailable');
+        const { httpStatus } = await cinema(interaction, '/launch', { invite: interaction.customId.slice('cinema:'.length) });
+        if (httpStatus === 404) return interaction.reply({ content: 'This invite expired or was replaced. Use the latest Watch Together button.', ephemeral: true });
+        if (httpStatus !== 200) throw new Error('Cinema unavailable');
         stage = 'activity';
         await interaction.launchActivity();
     } catch (error) {
@@ -87,6 +115,9 @@ function configure(client, server, auth, userId) {
     client.on('interactionCreate', async interaction => {
         if (interaction.isButton() && interaction.customId.startsWith('cinema:')) {
             return launch(interaction).catch(error => console.warn('Cinema launch reply failed:', error.code ?? error.name));
+        }
+        if (interaction.isButton() && interaction.customId.startsWith('youtube:')) {
+            return launchYoutube(interaction).catch(error => console.warn('YouTube launch reply failed:', error.code ?? error.name));
         }
         if (!interaction.isAutocomplete() || interaction.commandName !== 'watch') return;
         const query = interaction.options.getFocused().trim();
@@ -194,8 +225,26 @@ async function posterFile({ posterId, title }) {
     if (attachment) return { attachment, name: 'poster.jpg', description: `${title} poster`.slice(0, 1024) };
 }
 
-function inviteKey({ itemId, status, viewers, minute }) {
-    return `${itemId}:${status}:${viewers}:${minute}`;
+function inviteKey(room) {
+    const key = `${room.itemId}:${room.status}:${room.viewers}:${room.minute}`;
+    return room.youtube ? `${key}:${room.queued}` : key;
+}
+
+function youtubeCard(client, room, inviter) {
+    const embed = new EmbedBuilder().setColor(client.config.embedColour)
+        .setAuthor({ name: 'Patch · YouTube watch party', iconURL: client.user.displayAvatarURL() })
+        .setTitle(room.title.slice(0, 256))
+        .setThumbnail(`https://i.ytimg.com/vi/${room.videoId}/hqdefault.jpg`);
+    if (room.author) embed.setDescription(escapeMarkdown(room.author).slice(0, 4096));
+    if (room.status === 'Ended') return embed.setFooter({ text: `Screening ended · Invited by ${inviter}` });
+    const lobby = room.status === 'Waiting for host';
+    const progress = room.minute ? ` · ${room.minute} min in` : '';
+    const queued = room.queued ? ` · ${room.queued} queued` : '';
+    return embed.addFields({
+        name: `${room.status} · ${room.viewers} watching${progress}${queued}`,
+        value: lobby ? 'Join voice and press **Watch Together** to get your private browser link. No Jellyfin account needed.'
+            : 'Join voice and press **Watch Together**. Anyone in voice can pause, seek or queue another video.',
+    }).setFooter({ text: `Invited by ${inviter} · Official YouTube player` });
 }
 
 // Edit by channel/message ID, never the short-lived interaction token. Retain the
@@ -224,17 +273,20 @@ async function updateInvites(client, tracked, rooms) {
         }
         if (entry.key === key || entry.retryAt > Date.now()) continue;
         try {
-            const embed = cinemaCard(client, ended ? { ...room, status: 'Ended' } : room, entry.inviter);
+            const display = ended ? { ...room, status: 'Ended' } : room;
+            const embed = room.youtube ? youtubeCard(client, display, entry.inviter) : cinemaCard(client, display, entry.inviter);
             const payload = { embeds: [embed], allowedMentions: { parse: [] } };
-            const changed = entry.posterId !== room.posterId;
             let hasPoster = entry.hasPoster;
-            if (changed) {
-                const file = await posterFile(room);
-                payload.attachments = [];
-                if (file) payload.files = [file];
-                hasPoster = Boolean(file);
+            if (!room.youtube) {
+                const changed = entry.posterId !== room.posterId;
+                if (changed) {
+                    const file = await posterFile(room);
+                    payload.attachments = [];
+                    if (file) payload.files = [file];
+                    hasPoster = Boolean(file);
+                }
+                if (hasPoster) embed.setThumbnail('attachment://poster.jpg');
             }
-            if (hasPoster) embed.setThumbnail('attachment://poster.jpg');
             if (ended) payload.components = [];
             await channel.messages.edit(id, payload);
             if (ended) tracked.delete(id);
@@ -251,6 +303,42 @@ async function updateInvites(client, tracked, rooms) {
 
 async function invite(interaction, player, room, selection) {
     return postInvite(interaction, player, room, selection, interaction.user.displayName, payload => interaction.editReply(payload));
+}
+
+async function postYoutubeInvite(target, room, inviter, send) {
+    const embed = youtubeCard(target.client, room, inviter);
+    const button = new ButtonBuilder().setStyle(ButtonStyle.Primary).setCustomId(`youtube:${room.invite}`).setLabel('Watch Together');
+    const sent = await send({ embeds: [embed], components: [new ActionRowBuilder().addComponents(button)], allowedMentions: { parse: [] } });
+    const message = { id: sent.id, inviter };
+    const result = await cinema(target, '/youtube/invite', { invite: room.invite, message });
+    if (result.httpStatus !== 204) throw new Error('Cinema invite expired');
+    const initial = { ...room, guild: target.guildId, channel: target.channelId };
+    api.tracked.set(sent.id, { ...message, room: initial, key: inviteKey(initial) });
+    return sent.url;
+}
+
+// Only the resolved metadata goes to Cinema. YouTube serves video to each browser.
+async function executeYoutube(interaction) {
+    const inVoice = interaction.channelId === interaction.member.voice.channelId;
+    const url = interaction.options.getString('url').trim();
+    await interaction.deferReply();
+    if (!inVoice) return await interaction.editReply('Join a voice channel and run /watch in its chat so everyone opens the same screening.');
+    try {
+        const video = await resolveVideo(url).catch(() => null);
+        if (!video) return await interaction.editReply('That YouTube link is invalid or unavailable.');
+        const result = await cinema(interaction, '/youtube/rooms', { video, user: interaction.user.id });
+        if (result.httpStatus === 409) return await interaction.editReply('A screening is in progress. Finish it or use another voice channel.');
+        if (result.httpStatus === 429) return await interaction.editReply('This room’s queue is full. Wait for a video to finish before adding more.');
+        if (result.queued) return await interaction.editReply({
+            content: `Queued **${escapeMarkdown(result.video.title)}**.`, allowedMentions: { parse: [] },
+        });
+        if (result.httpStatus !== 201 || !result.invite) throw new Error('Cinema unavailable');
+        await postYoutubeInvite(interaction, result, interaction.user.displayName, payload => interaction.editReply(payload));
+    } catch (error) {
+        console.warn('YouTube watch party failed:', error.code ?? error.name);
+        await interaction.editReply({ content: 'Could not host this screening. Check Patch Cinema or try again.', embeds: [], components: [], attachments: [] })
+            .catch(() => console.warn('YouTube invite no longer available'));
+    }
 }
 
 async function postInvite(target, player, room, selection, inviter, send) {
@@ -272,7 +360,7 @@ async function postInvite(target, player, room, selection, inviter, send) {
     if (!embedded) return;
     const message = { id: sent.id, inviter };
     const result = await cinema(target, '/invite', { invite: room.invite, message });
-    if (result.status !== 204) throw new Error('Cinema invite expired');
+    if (result.httpStatus !== 204) throw new Error('Cinema invite expired');
     const initial = { ...info, ...room, guild: target.guildId, channel: target.channelId };
     api.tracked.set(sent.id, { ...message, room: initial, key: inviteKey(initial),
         posterId: info.posterId, hasPoster: Boolean(poster) });
@@ -314,13 +402,14 @@ async function startMovie(client, guildId, channelId, movie, weekId) {
     const target = { client, guildId, channelId };
     const selection = { title: video, video };
     const room = await cinema(target, '/rooms', { selection: screening(selection) });
-    if (room.status === 409) return null;
+    if (room.httpStatus === 409) return null;
     if (!room.invite) throw new Error('Cinema unavailable');
     return postInvite(target, 'cinema', room, selection, 'Patch Movie Night', payload =>
         channel.send({ ...payload, nonce: `night:${weekId}`, enforceNonce: true }));
 }
 
 async function execute(interaction) {
+    if (interaction.options.getSubcommand() === 'youtube') return executeYoutube(interaction);
     const inVoice = interaction.channelId === interaction.member.voice.channelId;
     const player = interaction.options.getString('player') || (inVoice ? 'cinema' : 'web');
     await interaction.deferReply();
@@ -335,7 +424,7 @@ async function execute(interaction) {
         if (!selection.video) return await interaction.editReply('That episode is unavailable. Check the season and episode numbers.');
         if (player === 'cinema') {
             const result = await cinema(interaction, '/rooms', { selection: screening(selection) });
-            if (result.status === 409) return await interaction.editReply('A screening is in progress. Finish it or use another voice channel.');
+            if (result.httpStatus === 409) return await interaction.editReply('A screening is in progress. Finish it or use another voice channel.');
             if (!result.invite) return await interaction.editReply('This video is unavailable in Cinema. Try Jellyfin Web.');
             return await invite(interaction, player, result, selection);
         }
