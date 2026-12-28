@@ -112,7 +112,7 @@ spec:
             sizeLimit: 320Mi
         - name: tools
           image:
-            reference: docker.io/mwader/static-ffmpeg:8.1.1@sha256:735f84b905e00d5c618b667f0b053f83b1096f5fc404c607e6134bf2275a0e0a
+            reference: docker.io/mwader/static-ffmpeg:8.1.2@sha256:33f770f812cbfc3de96c547157fc9faf8bd95a36481753439ffa761045167585
             pullPolicy: IfNotPresent
         - name: script
           configMap:
