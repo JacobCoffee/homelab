@@ -26,6 +26,7 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 0
+      ttlSecondsAfterFinished: 3600
       template:
         spec:
           restartPolicy: Never
@@ -78,7 +79,7 @@ spec:
                     echo "device unreachable, skipping"
                     exit 0
                   fi
-                  if ! timeout 10 a get-state >/tmp/state.out 2>&1; then
+                  if ! timeout 10 adb -s "$TARGET" get-state </dev/null >/tmp/state.out 2>&1; then
                     echo "device unreachable, skipping"
                     exit 0
                   fi

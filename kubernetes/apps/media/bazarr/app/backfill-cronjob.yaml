@@ -15,6 +15,8 @@ spec:
       # Never retry a run that may already have spent part of today's quota.
       backoffLimit: 0
       activeDeadlineSeconds: 1200
+      # Keep diagnostics through the next daily run, even if it succeeds.
+      ttlSecondsAfterFinished: 172800
       template:
         spec:
           automountServiceAccountToken: false

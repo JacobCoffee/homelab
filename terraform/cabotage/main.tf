@@ -22,6 +22,35 @@
 # Re-pinning to v1.9.3 would regress this deployment. No bump available until PR #21 merges or a
 # release ships past it; re-check then.
 
+# Allow a slow WAL replay before liveness checks start. The upstream
+# DaemonSet exposes resource limits but not startup probes.
+resource "kubectl_manifest" "alloy_startup_probe" {
+  yaml_body = yamlencode({
+    apiVersion = "apps/v1"
+    kind       = "DaemonSet"
+    metadata   = { name = "resident-alloy", namespace = "cabotage" }
+    spec = {
+      template = {
+        spec = {
+          containers = [{
+            name = "alloy"
+            startupProbe = {
+              httpGet          = { path = "/ready", port = "http" }
+              periodSeconds    = 5
+              timeoutSeconds   = 3
+              failureThreshold = 36
+            }
+          }]
+        }
+      }
+    }
+  })
+
+  server_side_apply = true
+  field_manager     = "homelab-alloy-startup"
+  depends_on        = [module.cabotage]
+}
+
 resource "kubernetes_namespace_v1" "traefik" {
   metadata {
     name = "traefik"
@@ -47,10 +76,17 @@ module "cabotage" {
   rustfs_disks_per_replica = 1 # FS mode, no erasure coding
   # Registry images + 30-day Postgres WAL/base backups (platform and tenants) + resident Loki/Mimir.
   rustfs_storage_size         = "50Gi"
+  rustfs_log_size             = "2Gi"
   loki_standalone             = true
   mimir_standalone            = true
   cabotage_postgres_instances = 1
 
+  # At a 50m cap WAL replay took 97s, past Alloy's 60s liveness window.
+  # Allow startup bursts without increasing the reservation on every node.
+  alloy_resources = {
+    requests = { cpu = "50m", memory = "512Mi" }
+    limits   = { cpu = "500m", memory = "512Mi" }
+  }
   # kopf (Python) OOMKilled at the upstream default 128Mi limit on this cluster; give it room.
   enrollment_operator_resources = {
     requests = { cpu = "25m", memory = "128Mi" }
