@@ -174,6 +174,23 @@ async function discordCommand(command, ms) {
     }
 }
 
+async function joinSession(code) {
+    return fetch('/api/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ instanceId, code }),
+        signal: AbortSignal.timeout(8000),
+    });
+}
+
+async function authorizeDiscord(ms) {
+    await discordCommand(sdk.ready(), 3500);
+    const { code } = await discordCommand(sdk.commands.authorize({
+        client_id: CLIENT_ID, response_type: 'code', scope: ['identify'], prompt: 'none',
+    }), ms);
+    return code;
+}
+
 async function getState() {
     const playing = activeSessionId && el.video.readyState >= 2 && !el.video.ended &&
         (!el.video.paused || state?.paused);
@@ -198,24 +215,15 @@ async function getState() {
     }
     // A reloaded iframe may never receive a second READY event. Only Discord
     // RPC needs it, not Patch's own signed session or playback requests.
-    const join = code => fetch('/api/session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ instanceId, code }),
-        signal: AbortSignal.timeout(8000),
-    });
-    let response = await join();
+    let response = await joinSession();
     if (response.status === 200 && (await response.json()).identify) {
         let code = null;
         try {
-            await discordCommand(sdk.ready(), 3500);
-            ({ code } = await discordCommand(sdk.commands.authorize({
-                client_id: CLIENT_ID, response_type: 'code', scope: ['identify'], prompt: 'none',
-            }), 12000));
+            code = await authorizeDiscord(12000);
         } catch {
             // Declined or unavailable Discord RPC still permits a roster-checked guest seat.
         }
-        response = await join(code);
+        response = await joinSession(code);
     }
     if (!response.ok) return response;
     joined = true;
@@ -291,6 +299,8 @@ function updateInfo(data) {
     el.resumeBtn.hidden = !data.host || !data.paused || !data.resumeAt;
     if (!el.resumeBtn.hidden) el.resumeBtn.textContent = `Resume at ${formatTime(data.resumeAt)}`;
     el.reclaimBtn.hidden = !data.canReclaim;
+    el.reclaimBtn.textContent = data.curator ? 'Take over hosting' : 'Resume hosting';
+    el.seekReclaim.textContent = `${el.reclaimBtn.textContent} to seek`;
     if (!data.canReclaim && el.reclaimDialog.open && !el.reclaimDialog.dataset.transfer) el.reclaimDialog.close();
     el.hostingHint.textContent = data.identityVerified === undefined
         ? 'Stay in this Activity to keep the screening running.'
@@ -322,7 +332,7 @@ function updateInfo(data) {
     }
 
     el.hostBtn.textContent = !data.hosting && data.position > 0 ? `Host from ${formatTime(data.position)}`
-        : data.linked ? 'Host with saved account' : 'Host with Jellyfin';
+        : data.curator ? 'Start screening' : data.linked ? 'Host with saved account' : 'Host with Jellyfin';
     el.rememberHint.textContent = data.identityVerified ? 'For my Discord account' : 'On this device';
     el.unlinkLobbyBtn.hidden = !data.linked;
     el.unlinkPanelBtn.hidden = !data.linked;
@@ -338,7 +348,19 @@ function updateInfo(data) {
 
 let connectPollTimer = null;
 
+// Media Curators host through Patch, so there is no code to approve.
+async function takeOverHost(path) {
+    try {
+        const response = await fetch(path, { method: 'POST' });
+        if (!response.ok) throw new Error(`host ${response.status}`);
+        await pollState();
+    } catch {
+        toast('Could not take over hosting. Try again.');
+    }
+}
+
 async function reclaimHost(transfer = false) {
+    if (state?.curator) return takeOverHost(transfer ? '/api/transfer' : '/api/reclaim');
     el.reclaimDialog.dataset.transfer = transfer ? 'yes' : '';
     document.getElementById('reclaim-question').textContent = transfer ? 'Take over hosting' : 'Resume hosting';
     el.reclaimDialog.querySelector('p').textContent = transfer
@@ -392,6 +414,12 @@ async function requestConnectCode() {
             toast('Your saved account expired. Host again to relink.');
             return;
         }
+        if (response.status === 409) {
+            // Someone else started hosting first.
+            stopConnectFlow();
+            pollState();
+            return;
+        }
         if (!response.ok) throw new Error(`connect ${response.status}`);
         const data = await response.json();
         if (data.authenticated) {
@@ -400,9 +428,12 @@ async function requestConnectCode() {
             return;
         }
         el.connectCode.textContent = data.code;
+        el.lobby.hidden = true;
+        el.hostLogin.hidden = false;
+        connectPollTimer ??= setInterval(pollConnect, CONNECT_POLL_MS);
     } catch {
         stopConnectFlow();
-        toast('Could not get a Jellyfin code. Try hosting again.');
+        toast('Could not start hosting. Try again.');
     }
 }
 
@@ -426,13 +457,19 @@ async function pollConnect() {
     }
 }
 
-function startConnectFlow() {
-    if (connectPollTimer) return;
-    el.lobby.hidden = true;
-    el.hostLogin.hidden = false;
-    el.connectCode.textContent = '••••••';
-    requestConnectCode();
-    connectPollTimer = setInterval(pollConnect, CONNECT_POLL_MS);
+async function startConnectFlow() {
+    el.hostBtn.disabled = true;
+    try {
+        // Patch can only recognize a Media Curator by their Discord account. If the
+        // launch prompt was missed, ask again before falling back to a Jellyfin code.
+        if (inDiscord && state?.identityVerified === false) {
+            try { await joinSession(await authorizeDiscord(60000)); }
+            catch { /* Declined or unavailable. Jellyfin still works. */ }
+        }
+        await requestConnectCode();
+    } finally {
+        el.hostBtn.disabled = false;
+    }
 }
 
 function stopConnectFlow() {
@@ -1099,7 +1136,7 @@ function handleState(data) {
         state?.viewers !== data.viewers || state?.paused !== data.paused || state?.host !== data.host ||
         state?.linked !== data.linked || state?.hostAway !== data.hostAway ||
         state?.guestPause !== data.guestPause || state?.resumeAt !== data.resumeAt || state?.canReclaim !== data.canReclaim ||
-        state?.identityVerified !== data.identityVerified) updateInfo(data);
+        state?.identityVerified !== data.identityVerified || state?.curator !== data.curator) updateInfo(data);
     updateActions(data);
     if (el.pauseDialog.open && (firstFrame || data.paused || data.host || data.guestPause === false ||
         data.revision !== state?.revision)) el.pauseDialog.close('cancel');
@@ -1114,7 +1151,8 @@ function handleState(data) {
         el.hostBtn.hidden = data.hosting;
         el.waitMessage.textContent = data.hosting
             ? 'Checking your place in the Activity. Stay in voice and Patch will join you automatically.'
-            : 'Waiting for a host. You’ll join automatically, no Jellyfin account needed.';
+            : data.curator ? 'You’re a Media Curator. Start whenever you’re ready, no Jellyfin account needed.'
+                : 'Waiting for a host. You’ll join automatically, no Jellyfin account needed.';
         return;
     }
 

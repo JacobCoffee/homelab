@@ -26,6 +26,10 @@ const id = () => randomBytes(16).toString('hex');
 const snowflake = value => typeof value === 'string' && /^\d{1,20}$/.test(value);
 const clientId = '1585017970571354174';
 const clientSecret = process.env.DISCORD_CLIENT_SECRET;
+// Patch's restricted Jellyfin user (never an admin or API key) hosts for Media Curators.
+const patchLogin = { Username: process.env.JELLYFIN_USER, Pw: process.env.JELLYFIN_PASSWORD };
+delete process.env.JELLYFIN_PASSWORD;
+if (!patchLogin.Username || !patchLogin.Pw) throw new Error('Missing Cinema Jellyfin login');
 // Change this when a deployed Activity can no longer use the media routes.
 // An already open iframe must reload once, not keep retrying obsolete URLs.
 const playbackProtocol = 'single-playlist';
@@ -75,7 +79,8 @@ async function verifyActivity(room, instanceId) {
             const members = new Map(roster);
             if (!members.size) return 401;
             const avatars = new Map(roster.map(([key, , src]) => [key, src]));
-            const activity = { id: instanceId, until: Date.now() + 5000, status: 204, members, avatars };
+            const curators = new Set(roster.filter(entry => entry[3]).map(([key]) => key));
+            const activity = { id: instanceId, until: Date.now() + 5000, status: 204, members, avatars, curators };
             const previous = room.activity;
             room.activity = activity;
             if (room.host?.instanceId === instanceId) {
@@ -514,8 +519,8 @@ function seat(room, viewer) {
     return seats > 0;
 }
 
-// Only the bot container mounts the other end of this socket. No room management
-// route or service-account Jellyfin credential is available to the web server.
+// Only the bot container mounts the other end of this socket. The web server
+// exposes no room management route.
 rmSync(socket, { force: true });
 listen(async (req, res) => {
     if (req.method !== 'POST') return reply(res, 405);
@@ -591,38 +596,55 @@ setInterval(() => {
     }
 }, 5000).unref();
 
+// Anonymous seats never match: the roster only lists verified Discord IDs.
+function isCurator(room, viewer) {
+    return room.activity.curators.has(viewer.key);
+}
+
 function canReclaim(room, viewer) {
-    return Boolean(room.host && !snowflake(room.host.key) && !active(room.host) &&
+    return Boolean(room.host && (!snowflake(room.host.key) || isCurator(room, viewer)) && !active(room.host) &&
         viewer !== room.host && present(room, viewer));
 }
 
 async function connect(room, viewer, method, path) {
     const { selection, host, offer } = room;
-    const transfer = path === '/api/transfer';
+    const curator = isCurator(room, viewer);
     const reclaim = path === '/api/reclaim';
-    if (transfer ? !audience.canAccept(room, viewer) : reclaim ? !canReclaim(room, viewer) : host && host !== viewer) return [409];
+    // A curator hosts through Patch, so taking over from an absent host is a
+    // transfer to a new session rather than proof of owning the old one.
+    const transfer = path === '/api/transfer' || (reclaim && curator);
+    const canTransfer = () => reclaim ? canReclaim(room, viewer) && !room.poll && !room.voteTask
+        : audience.canAccept(room, viewer);
+    if (transfer ? !canTransfer() : reclaim ? !canReclaim(room, viewer) : host && host !== viewer) return [409];
     const auth = `MediaBrowser Client="Patch Cinema", Device="Discord", DeviceId="${viewer.deviceId}", Version="1.0"`;
     if (viewer.auth) return [200, { authenticated: true }];
-    if (method === 'POST') {
+    let response;
+    if (curator) {
+        // A separate session per host: ending one screening must not log out another.
+        viewer.pending = null;
+        response = await jelly('/Users/AuthenticateByName', auth, 'POST', patchLogin);
+        if (!response.ok) return [502];
+    } else if (method === 'POST') {
         if (!viewer.pending) {
-            const response = await jelly('/QuickConnect/Initiate', auth, 'POST');
-            if (!response.ok) return [502];
-            viewer.pending = await response.json();
+            const code = await jelly('/QuickConnect/Initiate', auth, 'POST');
+            if (!code.ok) return [502];
+            viewer.pending = await code.json();
         }
         return [200, { code: viewer.pending.Code }];
+    } else {
+        if (!viewer.pending) return [410];
+        const { Secret } = viewer.pending;
+        const check = await jelly(`/QuickConnect/Connect?secret=${encodeURIComponent(Secret)}`, auth);
+        if (check.status === 404) { viewer.pending = null; return [410]; }
+        if (!check.ok) return [502];
+        if (!(await check.json()).Authenticated) return [200, { authenticated: false }];
+        response = await jelly('/Users/AuthenticateWithQuickConnect', auth, 'POST', { Secret });
+        viewer.pending = null;
+        if (!response.ok) return [410];
     }
-    if (!viewer.pending) return [410];
-    const { Secret } = viewer.pending;
-    const check = await jelly(`/QuickConnect/Connect?secret=${encodeURIComponent(Secret)}`, auth);
-    if (check.status === 404) { viewer.pending = null; return [410]; }
-    if (!check.ok) return [502];
-    if (!(await check.json()).Authenticated) return [200, { authenticated: false }];
-    const response = await jelly('/Users/AuthenticateWithQuickConnect', auth, 'POST', { Secret });
-    viewer.pending = null;
-    if (!response.ok) return [410];
     const { User, AccessToken } = await response.json();
     const userAuth = `${auth}, Token="${AccessToken}"`;
-    if (reclaim) {
+    if (reclaim && !transfer) {
         // A browser-only host cannot be recognized by Discord on another
         // device. Only a fresh approval by the same Jellyfin account can move it.
         logout({ auth: userAuth });
@@ -665,7 +687,7 @@ async function connect(room, viewer, method, path) {
             // Never transfer a token: the recipient must independently authorize
             // this title. Keep seats, viewer preferences and the room clock intact.
             if (room.host !== host || room.selection !== selection || room.offer !== offer ||
-                !audience.canAccept(room, viewer) || room.viewers.get(viewer.key) !== viewer) return [409];
+                !canTransfer() || room.viewers.get(viewer.key) !== viewer) return [409];
             report(room, 'Stopped');
             logout(host);
             host.userId = null;
@@ -891,7 +913,7 @@ function state(room, viewer) {
         actions: viewer.playSessionId ? room.actions : undefined, guestPause: room.guestPause,
         resumeAt: host ? room.resumeAt : null,
         host, hosting: Boolean(room.host), hostAway: Boolean(room.host && !present(room, room.host)),
-        identityVerified: snowflake(viewer.key), canReclaim: canReclaim(room, viewer),
+        identityVerified: snowflake(viewer.key), curator: isCurator(room, viewer), canReclaim: canReclaim(room, viewer),
         authenticated: Boolean(viewer.playSessionId), playSessionId: viewer.playSessionId,
         audience: viewer.playSessionId ? audience.view(room, viewer) : undefined,
         party: viewer.playSessionId ? party.view(room, viewer) : undefined,

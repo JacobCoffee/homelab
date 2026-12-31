@@ -523,7 +523,11 @@ HelmRelease here.
   - **Patch Cinema** (default in your voice channel's chat): click **Watch Together** to launch
     the Discord Activity. The invite updates in place with the current title, playback state,
     elapsed minutes and Cinema viewer count. People just sitting in voice don't count.
-    One viewer chooses **Host with Jellyfin** and approves their code in
+    A **Media Curator** presses **Start screening**. No code or Jellyfin account is needed, and
+    the server owner doesn't have to be there. Patch hosts with its own restricted Jellyfin user,
+    so the libraries granted to that user are the ones Curators can stream, and nothing is
+    added to anyone's personal watch history. Only the servers in `PATCH_MEDIA_GUILDS` count.
+    Without the role, choose **Host with Jellyfin** and approve the code in
     Jellyfin's profile menu under Quick Connect. Guests in that Activity join automatically
     without Jellyfin accounts. Anyone can press **Play** to resume from the room's paused
     position, even when guest pauses are off. Wait for an active vote to finish first.
@@ -532,11 +536,13 @@ HelmRelease here.
     Rejoin the same Activity with the same verified Discord account to regain the controls.
     If the host started without Discord verification, use **Resume hosting** in the sidebar
     after the original device disconnects and approve Quick Connect with the original Jellyfin
-    account. **End screening** stops playback immediately. Otherwise the room closes after
+    account. When any host is away, a Media Curator can choose **Take over hosting** instead.
+    **End screening** stops playback immediately. Otherwise the room closes after
     about 30 seconds without viewers. Volume and the details sidebar are local to each viewer.
     Open **Viewers & sync** to see who's watching. The host can check who is buffering,
     pause automatically when several viewers stall, or offer another viewer the host role.
-    The new host needs to approve Quick Connect with an account that can play the title.
+    Media Curators take over right away. Anyone else needs to approve Quick Connect with an
+    account that can play the title.
     Under **Watch party & queue**, suggest movies from the host's library, upvote a
     suggestion or send a reaction. The host can play a suggestion immediately, start a
     ready check or set an intermission timer. Anyone can end the break early.

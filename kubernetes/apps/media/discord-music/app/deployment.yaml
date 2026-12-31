@@ -77,6 +77,17 @@ spec:
                   optional: true
             - name: DISCORD_PUBLIC_KEY
               value: "8e6dc3b1efcf918a97657f527b7c1bb9baffd5efd67e5f578c9e8becbac59a0e"
+            # Media Curators host through Patch's restricted Jellyfin user.
+            - name: JELLYFIN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: discord-music
+                  key: JELLYFIN_USER
+            - name: JELLYFIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: discord-music
+                  key: JELLYFIN_PASSWORD
           ports:
             - name: cinema
               containerPort: 8100

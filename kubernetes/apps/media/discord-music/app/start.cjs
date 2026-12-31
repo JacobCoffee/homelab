@@ -4,6 +4,7 @@ const { readFileSync, writeFileSync } = require('node:fs');
 const http = require('node:http');
 const { pipeline } = require('node:stream');
 const { format } = require('node:util');
+const { allowed } = require('./access.cjs');
 
 const jellyfin = 'http://jellyfin.media.svc.cluster.local:8096';
 const device = 'MediaBrowser Client="Elite Music", Device="Discord", DeviceId="discord-music", Version="1.10.2"';
@@ -48,15 +49,19 @@ function serve({ User, AccessToken }) {
             if (!guild?.channels.cache.get(channelId)?.isVoiceBased()) {
                 return res.writeHead(404).end();
             }
-            return client.application.fetchActivityInstance(instanceId).then(instance => {
+            return client.application.fetchActivityInstance(instanceId).then(async instance => {
                 const valid = instance.applicationId === client.application.id && instance.instanceId === instanceId &&
                     instance.location.guildId === guildId && instance.location.channelId === channelId && instance.users.length > 0;
                 if (!valid) return res.writeHead(404).end();
-                const members = instance.users.map(id => {
-                    const user = guild.members.cache.get(id) ?? client.users.cache.get(id);
+                // Gateway member updates keep cached roles current, so removing
+                // Media Curator blocks new screenings on the next roster check.
+                const members = await Promise.all(instance.users.map(async id => {
+                    const member = await guild.members.fetch(id).catch(() => null);
+                    const user = member ?? client.users.cache.get(id);
                     return [id, user?.displayName || `Member · ${id.slice(-4)}`,
-                        user?.displayAvatarURL({ size: 64, extension: 'webp', forceStatic: true })];
-                });
+                        user?.displayAvatarURL({ size: 64, extension: 'webp', forceStatic: true }),
+                        allowed({ guild, member })];
+                }));
                 res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(members));
             }).catch(error => res.writeHead(error.status === 404 ? 404 : 503).end());
         }

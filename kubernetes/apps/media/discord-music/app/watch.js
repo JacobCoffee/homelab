@@ -213,7 +213,7 @@ function cinemaCard(client, room, inviter) {
     const progress = room.minute ? ` · ${room.minute} min in` : '';
     return embed.addFields({
         name: `${room.status} · ${room.viewers} watching${progress}`,
-        value: lobby ? 'Join voice and press **Watch Together**. One person chooses **Host with Jellyfin**. Guests join without an account.'
+        value: lobby ? 'Join voice and press **Watch Together**. A **Media Curator** presses **Start screening**, or anyone can host with Jellyfin. Guests join without an account.'
             : 'Join voice and press **Watch Together**. No Jellyfin account needed for guests.',
     }).setFooter({ text: `Invited by ${inviter} · Anyone can pause. The host resumes.` });
 }
