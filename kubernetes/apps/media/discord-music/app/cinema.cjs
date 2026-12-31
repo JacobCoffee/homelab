@@ -312,6 +312,7 @@ function resetStreams(room, tracks = null) {
     for (const viewer of room.viewers.values()) {
         viewer.audioIndex = viewer.subtitleIndex = null;
         viewer.health = null;
+        viewer.limitVideo = false;
         viewer.playSessionId = null;
         viewer.pending = null;
     }
@@ -386,6 +387,7 @@ function snapshot() {
             viewers.push({ key: viewer.key, ticket: viewer.ticket, instanceId: viewer.instanceId, deviceId: viewer.deviceId,
                 seen: viewer.seen, userId: viewer.userId ?? null, auth: viewer.auth ?? null,
                 audioIndex: viewer.audioIndex, subtitleIndex: viewer.subtitleIndex, codecs: viewer.codecs,
+                limitVideo: viewer.limitVideo,
                 playSessionId: viewer.playSessionId ?? null });
         }
         list.push({ guild: room.guild, channel: room.channel, selection: room.selection, invite: room.invite, messages: room.messages,
@@ -437,6 +439,7 @@ function restoreRooms() {
                 seen: Number.isFinite(saved.seen) ? saved.seen : now, auth: saved.auth ?? null,
                 userId: saved.userId ?? null, playSessionId: saved.playSessionId ?? null,
                 audioIndex: saved.audioIndex, subtitleIndex: saved.subtitleIndex, codecs: saved.codecs,
+                limitVideo: saved.limitVideo,
                 pending: null, connecting: false };
             room.viewers.set(viewer.key, viewer);
             if (entry.hostKey && viewer.key === entry.hostKey) room.host = viewer;

@@ -579,7 +579,9 @@ HelmRelease here.
     **Playback diagnostics** shows the resolution, buffer and dropped frames.
     Patch keeps the original video and audio when your device can play them.
     It converts incompatible tracks and burns in image subtitles when selected.
-    Connection speed changes no longer restart the stream.
+    If the original video is above 720p and the buffer runs out for four seconds or twice
+    in 30 seconds, only that viewer switches to a lower-bitrate stream (up to 720p).
+    Patch tries original quality again on the next title.
     The host can check the file, subtitles and first video segment in the sidebar.
     For room-wide issues, check [Patch Cinema in Grafana](https://grafana.z7x.org/d/patch-cinema-stream-diagnostics).
     Prometheus alerts on persistent buffering, missing reports and dropped or failed requests.

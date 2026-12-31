@@ -1,5 +1,7 @@
 'use strict';
 
+const { streamProfile } = require('./video.cjs');
+
 const freshness = 6500;
 
 function createAudience({ id, position, present, recordAction, report }) {
@@ -23,8 +25,23 @@ function createAudience({ id, position, present, recordAction, report }) {
         if (revision !== room.revision || buffering > 1 || buffer > 86400 || seconds > room.selection.duration + 5 || height > 8192) return;
         const now = Date.now();
         const last = viewer.health;
-        viewer.health = { at: now, revision, buffering: !!buffering, buffer, position: seconds, height, dropped,
-            since: buffering && last?.buffering && last.revision === revision && now - last.at < freshness ? last.since : now };
+        const continuous = last?.revision === revision && last.session === viewer.playSessionId && now - last.at < freshness;
+        const since = buffering && continuous && last.buffering ? last.since : now;
+        const lastStall = continuous ? last.lastStall : undefined;
+        const health = viewer.health = { at: now, revision, session: viewer.playSessionId, buffering: !!buffering,
+            buffer, position: seconds, height, dropped, since, lastStall };
+
+        // Only switch after a sustained stall or two separate buffer underruns.
+        // Stay on the shared 720p rendition until the next title, even after recovery.
+        if (buffering && !room.paused && now - room.anchor >= 8000 && height > 720 &&
+            buffer < 1 && !viewer.limitVideo && streamProfile(room.tracks, viewer).copyVideo) {
+            const repeated = lastStall != null && since > lastStall && now - lastStall <= 30000;
+            health.lastStall = since;
+            if (repeated || now - since >= 4000) {
+                viewer.limitVideo = true;
+                viewer.playSessionId = id();
+            }
+        }
         if (!room.autoPause || !buffering || room.paused || room.poll || room.voteTask ||
             now - room.anchor < 8000 || now < room.pauseCooldown || !present(room, room.host)) return;
         let stalled = 0;

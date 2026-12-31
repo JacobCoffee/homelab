@@ -13,7 +13,7 @@ function streamProfile(tracks, viewer) {
     const { videoCodec } = tracks;
     const audioCodec = tracks.audioCodecs.get(audioIndex);
     const codecs = viewer.codecs ?? [];
-    const copyVideo = subtitleIndex == null && (videoCodec === 'h264' ||
+    const copyVideo = !viewer.limitVideo && subtitleIndex == null && (videoCodec === 'h264' ||
         (['hevc', 'hevc10'].includes(videoCodec) && codecs.includes(videoCodec)));
     const copyAudio = audioIndex == null || ['aac', 'mp3'].includes(audioCodec) ||
         (['ac3', 'eac3'].includes(audioCodec) && codecs.includes(audioCodec));
