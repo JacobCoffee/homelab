@@ -22,7 +22,12 @@ const SEARCH_LIMIT = 8;
 const SEARCH_QUERY_MAX_LEN = 80;
 const SEARCH_TTL_MS = 120000;
 
-function createParty({ id, position, present, recordAction, report, jelly, runVoteTask, switchMovie, verifiedItem }) {
+function episodeLabel(item) {
+    const number = n => String(n).padStart(2, '0');
+    return `S${number(item.ParentIndexNumber)}E${number(item.IndexNumber)} · ${item.Name}`;
+}
+
+function createParty({ id, position, present, recordAction, report, jelly, runVoteTask, switchTitle, verifiedItem }) {
     function ensure(room) {
         return room.party ??= { queue: [], searches: {}, intermission: null, ready: null, reactions: [] };
     }
@@ -136,7 +141,7 @@ function createParty({ id, position, present, recordAction, report, jelly, runVo
         if (!host?.auth || !host.userId) return 409;
         const party = ensure(room);
         const params = new URLSearchParams({ userId: host.userId, searchTerm: query, recursive: true,
-            includeItemTypes: 'Movie', fields: 'PlayAccess', isMissing: false, limit: String(SEARCH_LIMIT) });
+            includeItemTypes: 'Movie,Series', fields: 'PlayAccess', isMissing: false, limit: String(SEARCH_LIMIT) });
         let response;
         try { response = await jelly(`/Items?${params}`, host.auth); } catch { return 502; }
         if (room.host !== host) return 409;
@@ -145,11 +150,54 @@ function createParty({ id, position, present, recordAction, report, jelly, runVo
         if (room.host !== host || !present(room, viewer)) return 409;
         const existing = new Set(party.queue.map(e => e.itemId));
         const results = data.Items
-            .filter(item => item.Type === 'Movie' && item.PlayAccess === 'Full' && item.LocationType !== 'Virtual' &&
-                item.RunTimeTicks > 0 && item.Id !== room.selection.itemId && !existing.has(item.Id))
+            .filter(item => item.PlayAccess === 'Full' && item.LocationType !== 'Virtual' &&
+                (item.Type === 'Series' || (item.Type === 'Movie' && item.RunTimeTicks > 0 &&
+                    item.Id !== room.selection.itemId && !existing.has(item.Id))))
             .slice(0, SEARCH_LIMIT)
-            .map(item => ({ id: item.Id, title: item.Name, year: item.ProductionYear ?? null, posterId: item.Id }));
+            .map(item => ({ id: item.Id, title: item.Name, year: item.ProductionYear ?? null, series: item.Type === 'Series' }));
         party.searches[viewer.key] = { query, results, at: Date.now() };
+        return 200;
+    }
+
+    // Use the same playable, ordered episode list for suggestions and next/previous.
+    async function listEpisodes(host, seriesId) {
+        const query = new URLSearchParams({ userId: host.userId, parentId: seriesId, recursive: true,
+            includeItemTypes: 'Episode', fields: 'PlayAccess', isMissing: false, enableImages: false,
+            enableUserData: false, sortBy: 'ParentIndexNumber,IndexNumber' });
+        const list = await jelly(`/Items?${query}`, host.auth);
+        if (!list.ok) return null;
+        return (await list.json()).Items.filter(item => item.Type === 'Episode' && item.SeriesId === seriesId &&
+            item.PlayAccess === 'Full' && item.LocationType !== 'Virtual' && item.RunTimeTicks > 0 &&
+            Number.isInteger(item.IndexNumber) && Number.isInteger(item.ParentIndexNumber));
+    }
+
+    async function browseEpisodes(room, viewer, seriesId, season) {
+        const host = room.host;
+        const party = ensure(room);
+        const search = party.searches[viewer.key];
+        const show = search?.results.find(r => r.series && r.id === seriesId);
+        if (!present(room, viewer) || !show || Date.now() - search.at > SEARCH_TTL_MS) return 403;
+        if (!host?.auth || !host.userId) return 409;
+        if (search.show?.id !== seriesId) {
+            let episodes;
+            try { episodes = await listEpisodes(host, seriesId); } catch { return 502; }
+            if (!episodes) return 502;
+            if (room.host !== host || party.searches[viewer.key] !== search || !present(room, viewer)) return 409;
+            const excluded = new Set([room.selection.itemId, ...party.queue.map(e => e.itemId)]);
+            const groups = {};
+            for (const item of episodes) {
+                if (excluded.has(item.Id)) continue;
+                (groups[item.ParentIndexNumber] ??= []).push({ id: item.Id, title: episodeLabel(item) });
+            }
+            const seasons = Object.keys(groups).map(Number);
+            search.show = { id: seriesId, title: show.title, seasons, season: seasons.find(n => n > 0) ?? seasons[0] };
+            search.groups = groups;
+        }
+        if (season != null) {
+            if (!search.show.seasons.includes(season)) return 400;
+            search.show.season = season;
+        }
+        search.at = Date.now();
         return 200;
     }
 
@@ -164,18 +212,23 @@ function createParty({ id, position, present, recordAction, report, jelly, runVo
         // accepted: that keeps suggestions to titles the host can play, without ever
         // exposing a free-form library browse/listing endpoint.
         const cached = party.searches[viewer.key];
-        const candidate = cached?.results.find(r => r.id === itemId);
-        if (!candidate) return 403;
+        if (!cached || Date.now() - cached.at > SEARCH_TTL_MS) return 403;
+        const show = cached.show;
+        const results = show ? cached.groups[show.season] ?? [] : cached.results;
+        if (!results.some(r => !r.series && r.id === itemId)) return 403;
         const host = room.host;
         if (!host?.auth || !host.userId) return 409;
         const video = await verifiedItem(host.auth, host.userId, itemId);
-        if (room.host !== host) return 409;
-        if (!video || video.Type !== 'Movie' || !present(room, viewer)) return 403;
+        if (room.host !== host || party.searches[viewer.key] !== cached) return 409;
+        if (!video || !present(room, viewer) || video.LocationType === 'Virtual' ||
+            (show ? video.Type !== 'Episode' || video.SeriesId !== show.id || video.ParentIndexNumber !== show.season ||
+                !Number.isInteger(video.IndexNumber) || !(video.RunTimeTicks > 0) : video.Type !== 'Movie')) return 403;
         if (party.queue.length >= QUEUE_MAX || party.queue.some(e => e.itemId === itemId) || room.selection.itemId === itemId) return 409;
         if (party.queue.filter(e => e.suggestedKey === viewer.key).length >= QUEUE_MAX_PER_VIEWER) return 429;
-        party.queue.push({ id: id(), itemId, title: video.Name, year: video.ProductionYear ?? null, posterId: itemId,
+        const title = show ? `${show.title} · ${episodeLabel(video)}` : video.Name;
+        party.queue.push({ id: id(), itemId, title, year: video.ProductionYear ?? null, posterId: show?.id ?? itemId,
             suggestedKey: viewer.key, suggestedBy: displayName(room, viewer), votes: [viewer.key], addedAt: Date.now() });
-        recordAction(room, viewer, `suggested "${video.Name}"`);
+        recordAction(room, viewer, `suggested "${title}"`);
         return 200;
     }
 
@@ -213,7 +266,7 @@ function createParty({ id, position, present, recordAction, report, jelly, runVo
         const idx = party.queue.findIndex(e => e.id === entryId);
         if (idx === -1) return 404;
         const entry = party.queue[idx];
-        await runVoteTask(room, switchMovie(room, { id: entry.itemId, title: entry.title, year: entry.year, posterId: entry.posterId }));
+        await runVoteTask(room, switchTitle(room, { id: entry.itemId, title: entry.title, year: entry.year, posterId: entry.posterId }));
         if (room.selection.itemId !== entry.itemId) {
             recordAction(room, viewer, `could not start "${entry.title}"`);
             return 409;
@@ -290,7 +343,8 @@ function createParty({ id, position, present, recordAction, report, jelly, runVo
             isHost: viewer === room.host,
             queue, queueFull: party.queue.length >= QUEUE_MAX,
             mySuggestions: party.queue.filter(e => e.suggestedKey === viewer.key).length, maxSuggestions: QUEUE_MAX_PER_VIEWER,
-            search: search ? { query: search.query, results: search.results } : null,
+            search: search ? { query: search.query, show: search.show,
+                results: search.show ? search.groups[search.show.season] ?? [] : search.results } : null,
             intermission, ready,
             reactionKinds: REACTION_KINDS,
             reactions: party.reactions.map(r => ({ id: r.id, kind: r.kind, by: r.by, at: r.at })),
@@ -307,6 +361,7 @@ function createParty({ id, position, present, recordAction, report, jelly, runVo
             case 'party:ready:answer': return answerReady(room, viewer, body.ready);
             case 'party:ready:end': return endReady(room, viewer);
             case 'party:queue:search': return searchQueue(room, viewer, body.query);
+            case 'party:queue:episodes': return browseEpisodes(room, viewer, body.seriesId, body.season);
             case 'party:queue:add': return addToQueue(room, viewer, body.itemId);
             case 'party:queue:upvote': return upvoteQueue(room, viewer, body.id);
             case 'party:queue:remove': return removeFromQueue(room, viewer, body.id);
@@ -316,7 +371,7 @@ function createParty({ id, position, present, recordAction, report, jelly, runVo
         }
     }
 
-    return { view, action, tick, reset, onHostChanged, clearIntermission, REACTION_KINDS };
+    return { view, action, tick, reset, onHostChanged, clearIntermission, listEpisodes, REACTION_KINDS };
 }
 
-module.exports = { createParty, REACTION_KINDS };
+module.exports = { createParty, episodeLabel, REACTION_KINDS };

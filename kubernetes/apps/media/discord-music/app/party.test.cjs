@@ -15,7 +15,7 @@ function makeDeps(overrides = {}) {
         report: () => {},
         jelly: async () => ({ ok: true, json: async () => ({ Items: [] }) }),
         runVoteTask: (room, task) => task,
-        switchMovie: async (room, option) => { room.selection = { ...room.selection, itemId: option.id, title: option.title }; },
+        switchTitle: async (room, option) => { room.selection = { ...room.selection, itemId: option.id, title: option.title }; },
         verifiedItem: async () => ({ Type: 'Movie', Name: 'Verified', ProductionYear: 2000 }),
         ...overrides,
     };
@@ -209,6 +209,57 @@ test('queue: a searched item can be added, auto-upvoted by its suggester, and re
     assert.equal(view.queue[0].suggestedBy, 'Hostie');
 });
 
+test('queue: a show opens playable seasons, but only a verified episode can be suggested', async () => {
+    const show = { Id: 'show', Type: 'Series', Name: 'Fallout', PlayAccess: 'Full' };
+    const movie = { Id: 'film', Type: 'Movie', Name: 'Fallout', PlayAccess: 'Full', RunTimeTicks: 100 };
+    const episode = { Id: 'e1', Name: 'Pilot', Type: 'Episode', SeriesId: show.Id, ParentIndexNumber: 1,
+        IndexNumber: 1, PlayAccess: 'Full', RunTimeTicks: 100 };
+    const items = [episode, { ...episode, Id: 'special', ParentIndexNumber: 0 },
+        { ...episode, Id: 'denied', PlayAccess: 'None' }, { ...episode, Id: 'virtual', LocationType: 'Virtual' },
+        { ...episode, Id: 'unrelated', SeriesId: 'other' }, { ...episode, Id: 'current' },
+        { ...episode, Id: 's2', ParentIndexNumber: 2, Name: 'The Innovator' }];
+    const jelly = async path => {
+        const query = new URL(path, 'http://jellyfin').searchParams;
+        const source = query.get('parentId') === show.Id ? items : [movie, show];
+        const allowed = query.get('includeItemTypes').split(',');
+        return { ok: true, json: async () => ({ Items: source.filter(i => allowed.includes(i.Type)) }) };
+    };
+    const party = createParty(makeDeps({ jelly, verifiedItem: async (_, user, id) => items.find(i => i.Id === id) }));
+    const room = makeRoom();
+    Object.assign(room.host, { auth: 'tok', userId: 'u1' });
+    const guest = { key: 'guest1', here: true };
+    const act = (verb, body) => party.action(room, guest, `party:queue:${verb}`, body);
+    await act('search', { query: 'Fallout' });
+    const view = () => party.view(room, guest);
+    assert.deepEqual(view().search.results.map(r => r.id), ['film', 'show']);
+    assert.equal(await act('add', { itemId: 'show' }), 403);
+    assert.equal(await act('episodes', { seriesId: 'other' }), 403);
+    assert.equal(await act('episodes', { seriesId: 'show' }), 200);
+    assert.deepEqual(view().search.show.seasons, [0, 1, 2]);
+    assert.deepEqual(view().search.results.map(r => r.id), ['e1']);
+    assert.equal(await act('add', { itemId: 's2' }), 403);
+    assert.equal(await act('episodes', { seriesId: 'show', season: 2 }), 200);
+    assert.equal(await act('add', { itemId: 's2' }), 200);
+    const [entry] = view().queue;
+    assert.equal(entry.title, 'Fallout · S02E01 · The Innovator');
+    assert.equal(entry.posterId, 'show');
+    assert.equal(await act('play', { id: entry.id }), 403);
+    assert.equal(await party.action(room, room.host, 'party:queue:play', { id: entry.id }), 200);
+    assert.equal(room.selection.itemId, 's2');
+});
+
+test('queue: a changed host cannot inherit a pending series search', async () => {
+    const room = makeRoom();
+    const host = Object.assign(room.host, { auth: 'tok', userId: 'u1' });
+    const party = createParty(makeDeps({ jelly: async path => {
+        if (path.includes('parentId=')) room.host = { key: 'replacement' };
+        return { ok: true, json: async () => ({ Items: [{ Id: 'show', Type: 'Series', PlayAccess: 'Full' }] }) };
+    } }));
+    await party.action(room, host, 'party:queue:search', { query: 'fallout' });
+    assert.equal(await party.action(room, host, 'party:queue:episodes', { seriesId: 'show' }), 409);
+    assert.equal(party.view(room, host).search.show, undefined);
+});
+
 test('queue: duplicate suggestions and per-viewer caps are rejected', async () => {
     const jelly = async () => ({ ok: true, json: async () => ({ Items: [
         { Id: 'a', Name: 'A', Type: 'Movie', PlayAccess: 'Full', RunTimeTicks: 100 },
@@ -284,7 +335,7 @@ test('queue: play-next is blocked while a vote/poll is active', async () => {
 });
 
 test('queue: a failed switch puts the entry back in the queue', async () => {
-    const party = createParty(makeDeps({ switchMovie: async () => {} /* no-op: selection stays the same */ }));
+    const party = createParty(makeDeps({ switchTitle: async () => {} /* no-op: selection stays the same */ }));
     const room = makeRoom();
     room.party = { queue: [{ id: 'q1', itemId: 'a', title: 'A', year: null, posterId: 'a', suggestedKey: 'host1', suggestedBy: 'Hostie', votes: ['host1'], addedAt: Date.now() }],
         searches: {}, intermission: null, ready: null, reactions: [] };

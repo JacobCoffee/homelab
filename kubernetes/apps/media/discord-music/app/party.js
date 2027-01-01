@@ -1,4 +1,4 @@
-// Watch party sidebar panel: timed intermissions, a ready check, a shared movie
+// Watch party sidebar panel: timed intermissions, a ready check, a shared title
 // queue (search → suggest → upvote → host plays next), and a floating reaction
 // burst in the video overlay. No emoji: reactions render as small SVG glyphs.
 const REACTION_ICONS = {
@@ -60,11 +60,17 @@ export function createParty({ panel, overlay, request, toast }) {
         <section class="party-section party-queue">
             <p class="party-queue__label">Up next</p>
             <form class="party-queue__search">
-                <input type="search" placeholder="Suggest a movie&hellip;" maxlength="80" aria-label="Search for a movie to suggest" />
+                <input type="search" placeholder="Movies or shows" maxlength="80" aria-label="Search for a movie or show to suggest" />
                 <button type="submit" class="text-btn">Search</button>
             </form>
+            <div class="party-queue__show" hidden>
+                <button type="button" class="text-btn">Back to results</button>
+                <strong></strong>
+                <select aria-label="Season"></select>
+            </div>
+            <p class="party-queue__status" role="status" hidden></p>
             <ul class="party-queue__results" aria-label="Search results" hidden></ul>
-            <ol class="party-queue__list" aria-label="Suggested movies"></ol>
+            <ol class="party-queue__list" aria-label="Suggested movies and episodes"></ol>
             <p class="party-queue__empty">No suggestions yet.</p>
         </section>
     `;
@@ -83,6 +89,9 @@ export function createParty({ panel, overlay, request, toast }) {
     const reactionsRow = panel.querySelector('.party-reactions__row');
     const searchForm = panel.querySelector('.party-queue__search');
     const searchInput = searchForm.querySelector('input');
+    const showPanel = panel.querySelector('.party-queue__show');
+    const season = showPanel.querySelector('select');
+    const searchStatus = panel.querySelector('.party-queue__status');
     const resultsList = panel.querySelector('.party-queue__results');
     const queueList = panel.querySelector('.party-queue__list');
     const queueEmpty = panel.querySelector('.party-queue__empty');
@@ -110,22 +119,57 @@ export function createParty({ panel, overlay, request, toast }) {
     readyYesBtn.addEventListener('click', () => send('ready:answer', { ready: true }));
     readyNoBtn.addEventListener('click', () => send('ready:answer', { ready: false }));
 
+    let currentSearch;
+    let searching = false;
+    async function searchFor(action, body) {
+        if (searching) return;
+        searching = true;
+        searchStatus.textContent = 'Searching…';
+        searchStatus.hidden = false;
+        season.disabled = true;
+        resultsList.hidden = true;
+        try {
+            await request(`party:queue:${action}`, body);
+        } catch {
+            toast('Search failed. Try searching for the title again.');
+        } finally {
+            searching = false;
+            season.disabled = false;
+            renderSearch(currentSearch, true);
+        }
+    }
+
     searchForm.addEventListener('submit', event => {
         event.preventDefault();
         const query = searchInput.value.trim();
-        if (query) send('queue:search', { query });
+        if (query) searchFor('search', { query });
     });
+    showPanel.querySelector('button').addEventListener('click', () => searchFor('search', { query: currentSearch.query }));
+    season.addEventListener('change', () => searchFor('episodes', { seriesId: currentSearch.show.id, season: Number(season.value) }));
 
     const seenReactions = new Set();
     let lastQueueIds = '';
 
-    function renderSearch(search) {
-        resultsList.replaceChildren();
-        if (!search || !search.results.length) {
-            resultsList.hidden = true;
-            return;
+    function renderSearch(search, force = false) {
+        // Heartbeats must not replace the focused season picker or reset list scroll.
+        const previous = currentSearch;
+        currentSearch = search;
+        if (searching || (!force && previous?.query === search?.query && previous?.show?.id === search?.show?.id &&
+            previous?.show?.season === search?.show?.season)) return;
+        const show = search?.show;
+        showPanel.hidden = !show;
+        if (show) {
+            showPanel.querySelector('strong').textContent = show.title;
+            season.hidden = !show.seasons.length;
+            season.replaceChildren(...show.seasons.map(n => new Option(n ? `Season ${n}` : 'Specials', n)));
+            season.value = show.season;
         }
-        resultsList.hidden = false;
+        resultsList.replaceChildren();
+        resultsList.scrollTop = 0;
+        resultsList.hidden = !search?.results.length;
+        searchStatus.hidden = !search || !resultsList.hidden;
+        searchStatus.textContent = show ? 'No other playable episodes.' : 'No movies or shows found.';
+        if (!search) return;
         for (const result of search.results) {
             const row = document.createElement('li');
             const label = document.createElement('span');
@@ -133,8 +177,11 @@ export function createParty({ panel, overlay, request, toast }) {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'text-btn';
-            button.textContent = 'Suggest';
-            button.addEventListener('click', () => send('queue:add', { itemId: result.id }));
+            button.dataset.itemId = result.id;
+            button.textContent = result.series ? 'Episodes' : 'Suggest';
+            button.addEventListener('click', () => result.series
+                ? searchFor('episodes', { seriesId: result.id })
+                : send('queue:add', { itemId: result.id }));
             row.append(label, button);
             resultsList.append(row);
         }
@@ -251,6 +298,13 @@ export function createParty({ panel, overlay, request, toast }) {
         }
         renderSearch(party.search);
         renderQueue(party);
+        for (const button of resultsList.querySelectorAll('button[data-item-id]')) {
+            const queued = party.queue.some(entry => entry.itemId === button.dataset.itemId);
+            if (queued !== button.disabled) {
+                button.disabled = queued;
+                button.textContent = queued ? 'Queued' : 'Suggest';
+            }
+        }
         renderReactions(party.reactions);
     }
 
@@ -259,8 +313,7 @@ export function createParty({ panel, overlay, request, toast }) {
         intermissionSection.hidden = true;
         hostToolsSection.hidden = true;
         readySection.hidden = true;
-        resultsList.hidden = true;
-        resultsList.replaceChildren();
+        renderSearch(null, true);
         queueList.replaceChildren();
         queueEmpty.hidden = false;
         lastQueueIds = '';

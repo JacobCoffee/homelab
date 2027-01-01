@@ -543,8 +543,9 @@ HelmRelease here.
     pause automatically when several viewers stall, or offer another viewer the host role.
     Media Curators take over right away. Anyone else needs to approve Quick Connect with an
     account that can play the title.
-    Under **Watch party & queue**, suggest movies from the host's library, upvote a
-    suggestion or send a reaction. The host can play a suggestion immediately, start a
+    Under **Watch party & queue**, search for a movie or show in the host's library.
+    For a show, choose **Episodes**, pick a season and press **Suggest** beside an episode.
+    Anyone can upvote a suggestion or send a reaction. The host can play a suggestion immediately, start a
     ready check or set an intermission timer. Anyone can end the break early.
     For movies, press **V** or use the vote button to pause for a 30-second vote.
     Anyone can start another round. If nobody votes, the previous pick stays queued.

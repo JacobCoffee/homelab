@@ -4,7 +4,7 @@ const { pipeline } = require('node:stream/promises');
 const { rmSync } = require('node:fs');
 const { stream, streamProfile } = require('./video.cjs');
 const { createAudience } = require('./audience.cjs');
-const { createParty } = require('./party.cjs');
+const { createParty, episodeLabel } = require('./party.cjs');
 const { createEpisodes } = require('./episodes.cjs');
 const { createMetrics } = require('./metrics.cjs');
 const { preflight } = require('./preflight.cjs');
@@ -45,7 +45,7 @@ function present(room, viewer) {
 }
 
 const audience = createAudience({ id, position, present, recordAction, report });
-const party = createParty({ id, position, present, recordAction, report, jelly, runVoteTask, switchMovie, verifiedItem });
+const party = createParty({ id, position, present, recordAction, report, jelly, runVoteTask, switchTitle, verifiedItem });
 const metrics = createMetrics({ present, position, getRooms: () => rooms });
 const playback = createEpisodes({ id, position, present, recordAction, jelly, adjacent, changeEpisode, runVoteTask, mediaTracks });
 
@@ -677,14 +677,8 @@ async function connect(room, viewer, method, path) {
         }
         let episodes;
         if (video.Type === 'Episode' && video.SeriesId === selection.posterId) {
-            const query = new URLSearchParams({ userId: User.Id, parentId: video.SeriesId, recursive: true,
-                includeItemTypes: 'Episode', fields: 'PlayAccess', isMissing: false, sortBy: 'ParentIndexNumber,IndexNumber' });
-            const list = await jelly(`/Items?${query}`, userAuth);
-            if (!list.ok) return [502];
-            episodes = (await list.json()).Items.filter(item => item.SeriesId === video.SeriesId &&
-                item.PlayAccess === 'Full' && item.RunTimeTicks > 0 && Number.isInteger(item.IndexNumber) &&
-                Number.isInteger(item.ParentIndexNumber) && (item.ParentIndexNumber === 0) === (video.ParentIndexNumber === 0))
-                .map(item => item.Id);
+            episodes = await episodeOrder({ userId: User.Id, auth: userAuth }, video);
+            if (!episodes) return [502];
         }
         if (transfer) {
             // Never transfer a token: the recipient must independently authorize
@@ -725,6 +719,12 @@ async function connect(room, viewer, method, path) {
     }
 }
 
+async function episodeOrder(host, video) {
+    const episodes = await party.listEpisodes(host, video.SeriesId);
+    return episodes?.filter(item => (item.ParentIndexNumber === 0) === (video.ParentIndexNumber === 0))
+        .map(item => item.Id);
+}
+
 function adjacent(room, direction) {
     const index = room.episodes?.indexOf(room.selection.itemId) ?? -1;
     if (index < 0) return;
@@ -741,10 +741,9 @@ async function changeEpisode(room, viewer, direction, revision) {
     const episode = (await result.json()).Items.find(item => item.Id === itemId);
     if (room.host !== viewer || revision !== room.revision) return 409;
     if (!episode || episode.SeriesId !== room.selection.posterId || episode.PlayAccess !== 'Full' || !episode.RunTimeTicks) return 403;
-    const number = n => String(n).padStart(2, '0');
     report(room, 'Stopped');
     room.selection = { ...room.selection, itemId,
-        episode: `S${number(episode.ParentIndexNumber)}E${number(episode.IndexNumber)} · ${episode.Name}`,
+        episode: episodeLabel(episode),
         overview: episode.Overview?.slice(0, 650), rating: episode.OfficialRating, year: episode.ProductionYear,
         duration: episode.RunTimeTicks / 10000000 };
     resetStreams(room, mediaTracks(episode));
@@ -805,25 +804,36 @@ async function startPoll(room, viewer) {
     }
 }
 
-// Verifies the host can still actually play the winner before touching anything:
-// a stale recommendation (deleted item, revoked access) must never break the room.
-// The actual pass/fail decision is vote.planTransition, kept pure and unit-tested.
-async function switchMovie(room, option) {
+// Verify the queue entry or poll winner before disturbing the current screening.
+async function switchTitle(room, option) {
     const host = room.host;
     if (!host?.auth || !host.userId || !present(room, host)) return;
     const video = await verifiedItem(host.auth, host.userId, option.id);
     if (room.host !== host || !present(room, host)) return;
-    const movie = video?.Type === 'Movie' ? { title: video.Name, overview: video.Overview?.slice(0, 650),
-        rating: video.OfficialRating, year: video.ProductionYear, durationSeconds: video.RunTimeTicks / 10000000,
-        playAccess: video.PlayAccess } : null;
-    const plan = vote.planTransition(option, { entitled: Boolean(video), movie });
-    if (!plan) return;
+    if (!video || video.LocationType === 'Virtual' || !(video.RunTimeTicks > 0)) return;
+    let episodes = null;
+    let plan;
+    if (video.Type === 'Episode') {
+        if (!video.SeriesId || option.posterId !== video.SeriesId || !video.SeriesName) return;
+        episodes = await episodeOrder(host, video);
+        if (room.host !== host || !present(room, host) || !episodes?.includes(option.id)) return;
+        plan = { title: video.SeriesName, episode: episodeLabel(video), itemId: option.id, posterId: video.SeriesId,
+            overview: video.Overview?.slice(0, 650), rating: video.OfficialRating, year: video.ProductionYear,
+            duration: video.RunTimeTicks / 10000000 };
+    } else {
+        if (video.Type !== 'Movie' || option.posterId !== option.id) return;
+        plan = vote.planTransition(option, { entitled: true, movie: { title: video.Name, overview: video.Overview?.slice(0, 650),
+            rating: video.OfficialRating, year: video.ProductionYear, durationSeconds: video.RunTimeTicks / 10000000,
+            playAccess: video.PlayAccess } });
+        if (!plan) return;
+    }
+    report(room, 'Stopped');
     resetStreams(room, mediaTracks(video));
     room.selection = plan;
     playback.reset(room);
     room.upNext = null;
     room.voted = false;
-    room.episodes = null;
+    room.episodes = episodes;
     room.position = 0;
     room.paused = false;
     room.anchor = Date.now();
@@ -869,7 +879,7 @@ function tick(room) {
     if (room.upNext) {
         const winner = room.upNext;
         room.upNext = null;
-        return runVoteTask(room, switchMovie(room, winner));
+        return runVoteTask(room, switchTitle(room, winner));
     }
     if (!room.voted && present(room, room.host)) return runVoteTask(room, startPoll(room));
 }
