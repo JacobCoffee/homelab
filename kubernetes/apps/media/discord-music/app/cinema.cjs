@@ -394,7 +394,8 @@ function snapshot() {
             seen: room.seen, occupiedAt: room.occupiedAt, paused: room.paused, position: position(room), revision: room.revision,
             actions: room.actions, guestPause: room.guestPause, autoPause: room.autoPause,
             party: room.party && { ...room.party, searches: {}, reactions: [] },
-            autoplay: room.autoplay && { ...room.autoplay, meta: null, warm: null, triggered: false },
+            autoNext: room.autoNext,
+            autoplay: room.autoplay && { itemId: room.autoplay.itemId, cancelled: room.autoplay.cancelled },
             resumeUntil: room.resumeUntil, resumeAt: room.resumeAt, reloadUntil: room.reloadUntil,
             poll: room.poll && { ...room.poll, votes: [...room.poll.votes] }, upNext: room.upNext, voted: room.voted,
             episodes: room.episodes ?? null, reloadId: room.reloadId ?? null, reporting: room.reporting, hostKey, viewers });
@@ -420,7 +421,7 @@ function restoreRooms() {
             revision: entry.revision ?? 0, anchor: now, host: null,
             actions: entry.actions ?? [], guestPause: entry.guestPause ?? true, autoPause: entry.autoPause,
             party: entry.party,
-            autoplay: entry.autoplay,
+            autoNext: entry.autoNext ?? true, autoplay: entry.autoplay,
             resumeUntil: entry.resumeUntil, resumeAt: entry.resumeAt, reloadUntil: entry.reloadUntil,
             episodes: Array.isArray(entry.episodes) ? entry.episodes : null,
             reloadId: typeof entry.reloadId === 'string' ? entry.reloadId : null,
@@ -830,7 +831,6 @@ async function switchTitle(room, option) {
     report(room, 'Stopped');
     resetStreams(room, mediaTracks(video));
     room.selection = plan;
-    playback.reset(room);
     room.upNext = null;
     room.voted = false;
     room.episodes = episodes;

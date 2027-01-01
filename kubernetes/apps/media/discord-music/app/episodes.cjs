@@ -1,4 +1,4 @@
-// Host opt-in auto-next for episodes: a countdown before the next episode starts
+// Automatic episode playback: a countdown before the next episode starts
 // (cancellable by anyone present), best-effort prebuffering of that next episode so
 // the switch feels instant, and metadata (chapters, Jellyfin media segments for
 // intro/credits skipping, Trickplay hover-scrub tiles) for the current title. The
@@ -44,26 +44,15 @@ function createEpisodes({ id, position, present, recordAction, jelly, adjacent, 
     const pendingMeta = new WeakMap();
     const pendingWarm = new WeakMap();
 
-    function ensure(room) {
-        return room.autoplay ??= { autoNext: false, itemId: null, cancelled: false, triggered: false, meta: null, warm: null };
-    }
-
-    // Resets per-episode fields (cancellation, countdown trigger, cached metadata,
-    // prebuffer) whenever the room has moved to a different episode. The host's
-    // autoNext preference itself is not touched here; it carries across episodes.
+    // The host's choice survives title changes. Cancellation belongs to one episode.
     function sync(room) {
-        const state = ensure(room);
-        const itemId = room.selection?.itemId ?? null;
-        if (state.itemId !== itemId) {
-            state.itemId = itemId;
-            state.cancelled = false;
-            state.triggered = false;
-            state.meta = null;
-            state.warm = null;
+        const itemId = room.selection.itemId;
+        if (room.autoplay?.itemId !== itemId) {
+            room.autoplay = { itemId, cancelled: false, triggered: false, meta: null, warm: null };
             pendingMeta.delete(room);
             pendingWarm.delete(room);
         }
-        return state;
+        return room.autoplay;
     }
 
     function remaining(room) {
@@ -196,7 +185,7 @@ function createEpisodes({ id, position, present, recordAction, jelly, adjacent, 
         const busy = room.paused || Boolean(room.poll) || Boolean(room.voteTask);
         const rem = remaining(room);
         if (!busy && rem <= PREBUFFER_WINDOW_S) triggerWarm(room, state);
-        if (!state.autoNext || state.cancelled || state.triggered || busy) return;
+        if (room.autoNext === false || state.cancelled || state.triggered || busy) return;
         if (rem > 0) return;
         state.triggered = true;
         const host = room.host, revision = room.revision;
@@ -209,13 +198,14 @@ function createEpisodes({ id, position, present, recordAction, jelly, adjacent, 
         const isEpisode = Boolean(room.selection.episode);
         const hasNext = isEpisode && Boolean(adjacent(room, 1));
         const rem = isEpisode ? remaining(room) : 0;
-        const pending = isEpisode && state.autoNext && hasNext && !state.cancelled && !state.triggered &&
+        const autoNext = isEpisode && room.autoNext !== false;
+        const pending = autoNext && hasNext && !state.cancelled && !state.triggered &&
             !room.paused && !room.poll && !room.voteTask && rem <= ADVANCE_WINDOW_S;
         return {
             active: true,
             episodeMode: isEpisode,
             host: viewer === room.host,
-            autoNext: isEpisode && state.autoNext,
+            autoNext,
             hasNext,
             countdown: pending ? { secondsLeft: Math.ceil(rem) } : null,
             chapters: state.meta?.chapters ?? [],
@@ -230,14 +220,14 @@ function createEpisodes({ id, position, present, recordAction, jelly, adjacent, 
         if (action === 'episode:autoNext') {
             if (viewer !== room.host || !present(room, viewer)) return 403;
             if (typeof body.allow !== 'boolean') return 400;
-            state.autoNext = body.allow;
-            if (!state.autoNext) state.cancelled = false;
+            room.autoNext = body.allow;
+            if (!body.allow) state.cancelled = false;
             recordAction(room, viewer, body.allow ? 'turned on auto-play' : 'turned off auto-play');
             return 200;
         }
         if (action === 'episode:cancelNext') {
             if (!present(room, viewer)) return 403;
-            if (!state.autoNext || state.cancelled || state.triggered || remaining(room) > ADVANCE_WINDOW_S) return 409;
+            if (room.autoNext === false || state.cancelled || state.triggered || remaining(room) > ADVANCE_WINDOW_S) return 409;
             state.cancelled = true;
             recordAction(room, viewer, 'cancelled the next episode');
             return 200;
@@ -245,10 +235,10 @@ function createEpisodes({ id, position, present, recordAction, jelly, adjacent, 
         return undefined;
     }
 
-    // Call from releaseHost()/a full selection change: the autoNext preference and
-    // any in-flight metadata/prebuffer belonged to the departing host's session.
+    // A new host starts with autoplay on, independent of the previous host.
     function reset(room) {
-        room.autoplay = { autoNext: false, itemId: null, cancelled: false, triggered: false, meta: null, warm: null };
+        room.autoNext = true;
+        room.autoplay = null;
         pendingMeta.delete(room);
         pendingWarm.delete(room);
     }

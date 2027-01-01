@@ -73,14 +73,14 @@ test('view: a movie gets metadata but no autoplay/countdown', () => {
     assert.equal(data.countdown, null);
 });
 
-test('view: reports hasNext and host flags, no countdown by default', () => {
+test('view: autoplay is on before the countdown window', () => {
     const episodes = createEpisodes(makeDeps());
     const room = makeRoom();
     const data = episodes.view(room, room.host);
     assert.equal(data.active, true);
     assert.equal(data.host, true);
     assert.equal(data.hasNext, true);
-    assert.equal(data.autoNext, false);
+    assert.equal(data.autoNext, true);
     assert.equal(data.countdown, null);
 });
 
@@ -98,9 +98,9 @@ test('action episode:autoNext: host-only, rejects non-boolean, records the toggl
     room.viewers.set('guest1', guest);
     assert.equal(episodes.action(room, guest, 'episode:autoNext', { allow: true }), 403);
     assert.equal(episodes.action(room, room.host, 'episode:autoNext', { allow: 'yes' }), 400);
-    assert.equal(episodes.action(room, room.host, 'episode:autoNext', { allow: true }), 200);
-    assert.equal(room.autoplay.autoNext, true);
-    assert.equal(recorded.at(-1), 'turned on auto-play');
+    assert.equal(episodes.action(room, room.host, 'episode:autoNext', { allow: false }), 200);
+    assert.equal(episodes.view(room, guest).autoNext, false);
+    assert.equal(recorded.at(-1), 'turned off auto-play');
 });
 
 test('action episode:cancelNext: rejects when not armed, a guest can cancel once armed', () => {
@@ -108,7 +108,8 @@ test('action episode:cancelNext: rejects when not armed, a guest can cancel once
     const room = makeRoom({ position: 1189 }); // 11s left, inside the 12s countdown window
     const guest = { key: 'guest1', here: true };
     room.viewers.set('guest1', guest);
-    assert.equal(episodes.action(room, guest, 'episode:cancelNext', {}), 409); // autoNext still off
+    episodes.action(room, room.host, 'episode:autoNext', { allow: false });
+    assert.equal(episodes.action(room, guest, 'episode:cancelNext', {}), 409);
     episodes.action(room, room.host, 'episode:autoNext', { allow: true });
     assert.equal(episodes.action(room, guest, 'episode:cancelNext', {}), 200);
     assert.equal(room.autoplay.cancelled, true);
@@ -123,15 +124,31 @@ test('tick: does nothing before the countdown window even with autoNext on', () 
     assert.equal(room.selection.itemId, 'ep1');
 });
 
-test('tick: advances to the next episode once the episode actually ends', async () => {
+test('tick: a new screening counts down and advances through the last available episode without host input', async () => {
     const episodes = createEpisodes(makeDeps());
-    const room = makeRoom({ position: 1200 }); // exactly at the end
-    episodes.action(room, room.host, 'episode:autoNext', { allow: true });
-    const result = episodes.tick(room);
-    assert.ok(result);
-    await result;
+    const room = makeRoom({ episodes: ['ep1', 'ep2', 'ep3'], position: 1188 });
+    for (const next of ['ep2', 'ep3']) {
+        room.position = 1188;
+        assert.equal(episodes.view(room, room.host).countdown.secondsLeft, 12);
+        room.position = 1200;
+        await episodes.tick(room);
+        assert.equal(room.selection.itemId, next);
+        assert.equal(room.position, 0);
+        assert.equal(room.paused, false);
+    }
+    room.position = 1200;
+    assert.equal(episodes.view(room, room.host).countdown, null);
+    assert.equal(episodes.tick(room), undefined);
+});
+
+test('tick: a paused countdown waits for playback to resume', async () => {
+    const episodes = createEpisodes(makeDeps());
+    const room = makeRoom({ position: 1200, paused: true });
+    assert.equal(episodes.view(room, room.host).countdown, null);
+    assert.equal(episodes.tick(room), undefined);
+    room.paused = false;
+    await episodes.tick(room);
     assert.equal(room.selection.itemId, 'ep2');
-    assert.equal(room.paused, false);
 });
 
 test('tick: a cancelled countdown is not re-triggered on the same episode', async () => {
@@ -145,11 +162,17 @@ test('tick: a cancelled countdown is not re-triggered on the same episode', asyn
     assert.equal(room.selection.itemId, 'ep1');
 });
 
-test('tick: without autoNext, reaching the end never advances (existing cinema.cjs flow owns it)', () => {
+test('tick: the host can opt out across title changes and re-enable autoplay', async () => {
     const episodes = createEpisodes(makeDeps());
-    const room = makeRoom({ position: 1200 });
+    const room = makeRoom({ position: 1200, episodes: ['ep1', 'ep2', 'ep3'] });
+    episodes.action(room, room.host, 'episode:autoNext', { allow: false });
     assert.equal(episodes.tick(room), undefined);
-    assert.equal(room.selection.itemId, 'ep1');
+    room.selection.itemId = 'ep2';
+    assert.equal(episodes.tick(room), undefined);
+    assert.equal(episodes.view(room, room.host).autoNext, false);
+    episodes.action(room, room.host, 'episode:autoNext', { allow: true });
+    await episodes.tick(room);
+    assert.equal(room.selection.itemId, 'ep3');
 });
 
 test('tick: a failed changeEpisode never retries on a later poll (falls back to the generic flow)', async () => {
@@ -175,15 +198,12 @@ test('tick: a cancellation stays in effect for the rest of the episode, even aft
     assert.equal(data.countdown, null);
 });
 
-test('reset: clears autoNext and all per-episode state', () => {
+test('reset: a new host gets the countdown even if the previous host opted out', () => {
     const episodes = createEpisodes(makeDeps());
     const room = makeRoom({ position: 1195 });
-    episodes.action(room, room.host, 'episode:autoNext', { allow: true });
-    episodes.action(room, room.host, 'episode:cancelNext', {});
+    episodes.action(room, room.host, 'episode:autoNext', { allow: false });
     episodes.reset(room);
-    assert.equal(room.autoplay.autoNext, false);
-    assert.equal(room.autoplay.cancelled, false);
-    assert.equal(room.autoplay.itemId, null);
+    assert.equal(episodes.view(room, room.host).countdown.secondsLeft, 5);
 });
 
 test('tick: prebuffers the next episode with original HEVC and only converts unsupported audio', async () => {
@@ -237,7 +257,7 @@ test('getWarm/clearWarm: only returns a warm rendition that matches the requeste
     const episodes = createEpisodes(makeDeps());
     const room = makeRoom();
     assert.equal(episodes.getWarm(room, 'ep2'), null);
-    room.autoplay = { autoNext: false, itemId: 'ep1', cancelled: false, triggered: false, meta: null,
+    room.autoplay = { itemId: 'ep1', cancelled: false, triggered: false, meta: null,
         warm: { itemId: 'ep2', deviceId: 'd1', playSessionId: 'p1', audioIndex: 1, at: Date.now() } };
     assert.equal(episodes.getWarm(room, 'ep1'), null);
     assert.ok(episodes.getWarm(room, 'ep2'));

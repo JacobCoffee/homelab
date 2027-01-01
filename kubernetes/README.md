@@ -573,8 +573,9 @@ HelmRelease here.
     only the host pause control. Space and K work like the playback button.
     Hosts can jump back or forward 10 seconds for everyone with the buttons beside Play
     or the left and right arrow keys. On a phone, double-tap the left or right edge.
-    Open **Chapters & autoplay** to jump to a chapter or enable the next episode.
-    Patch prepares the next episode near the end. Anyone can cancel during the countdown.
+    Patch plays the next available episode automatically. Anyone can cancel during
+    the final 12 seconds. The host can turn autoplay off under **Chapters & autoplay**,
+    where you can also jump to a chapter.
     Skip buttons need intro or credits markers. Timeline previews use Jellyfin Trickplay
     images when available.
     **Playback diagnostics** shows the resolution, buffer and dropped frames.

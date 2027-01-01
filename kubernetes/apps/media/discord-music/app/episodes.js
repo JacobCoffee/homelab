@@ -1,4 +1,4 @@
-// Chapters & autoplay panel: host opt-in auto-next countdown (cancellable by
+// Chapters & autoplay panel: automatic next episode countdown (cancellable by
 // anyone present), chapter navigation, skip intro/credits using Jellyfin media
 // segments, and a hover-scrub timeline preview. The preview prefers Jellyfin
 // Trickplay tiles; when Trickplay isn't available (as on this deployment) it
