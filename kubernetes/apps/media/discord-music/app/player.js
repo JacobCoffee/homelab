@@ -1098,7 +1098,16 @@ async function pollState() {
             return;
         }
         if (response.status === 404) { showScreen('no-selection'); return; }
-        if (response.status === 403) { showScreen('denied'); return; }
+        if (response.status === 409) {
+            session.setItem('patch-cinema-instance', null);
+            reconnectSince = 0;
+            showScreen('activity-conflict');
+            return;
+        }
+        if (response.status === 403) {
+            streamError('Discord denied access to this Activity. Rejoin the voice channel and try again.');
+            return;
+        }
         if (!response.ok) {
             el.errorDetail.textContent = `Patch's server replied with an error (${response.status}).`;
             showScreen('error');
@@ -1697,7 +1706,7 @@ async function main() {
     showScreen('loading');
     await pollState();
     setInterval(() => {
-        if (reconnectSince || ['connect', 'player', 'no-selection'].includes(currentScreen)) pollState();
+        if (reconnectSince || ['connect', 'player', 'no-selection', 'activity-conflict'].includes(currentScreen)) pollState();
     }, STATE_POLL_MS);
 }
 

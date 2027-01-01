@@ -65,7 +65,12 @@ function identity(headers) {
 
 // The roster proves membership, not which request belongs to which person.
 async function verifyActivity(room, instanceId) {
-    if (room.host && room.host.instanceId !== instanceId) return 403;
+    // Discord may issue a new instance ID while the old Activity is still in
+    // its empty-room grace period. Never transfer its host or seats to the new one.
+    if (room.host && room.host.instanceId !== instanceId) {
+        if (expireScreening(room)) return 404;
+        if (room.host) return 409;
+    }
     const now = Date.now();
     if (room.activity?.id === instanceId && room.activity.until > now) return room.activity.status;
     if (room.checking) return room.checking.id === instanceId ? room.checking.result : 429;
@@ -153,6 +158,8 @@ async function joinActivity(req, res, signed) {
             if (!key) return reply(res, 401);
         }
     }
+    // Discord identification can outlive a switch to a different Activity.
+    if (room.activity?.id !== instanceId || (room.host && room.host.instanceId !== instanceId)) return reply(res, 409);
     // Discord can lag the phone's launch by a few seconds. A missing account
     // cannot take a seat until the roster actually includes it.
     if (key && !room.activity.members.has(key)) return reply(res, 429);

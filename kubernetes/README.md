@@ -534,6 +534,8 @@ HelmRelease here.
     Only the host can seek, change episodes or end the screening.
     The movie keeps playing when the host leaves.
     Rejoin the same Activity with the same verified Discord account to regain the controls.
+    If Patch is already open, choose **Join Activity** in the voice channel. If you just
+    closed it, leave the new window open. Patch retries while the old session closes.
     If the host started without Discord verification, use **Resume hosting** in the sidebar
     after the original device disconnects and approve Quick Connect with the original Jellyfin
     account. When any host is away, a Media Curator can choose **Take over hosting** instead.
